@@ -128,6 +128,12 @@ uses `StrictHostKeyChecking=yes` and never accepts an unverified `ssh-keyscan`
 result. For nonstandard SSH ports, use the `[host]:port` known-hosts format.
 Never paste the private key into a chat, command-line argument or Git file.
 
+For scheduled backups, the **backend** environment also needs the secret
+`BACKUP_AGE_IDENTITY`. Keep a recovery copy outside GitHub and the Droplet, then
+run **Production database backup** once and require a successful restore check.
+See [backup setup, retention and recovery](database-recovery.md). The frontend
+repository does not need this identity.
+
 Existing GitHub environment protection remains effective. Retain production
 reviewers where configured. Production is a manual **Deploy to DigitalOcean** dispatch, selecting
 the default branch and `production`. The image tag defaults to `sha-<commit>`;
@@ -161,12 +167,14 @@ Compose rollout can briefly interrupt requests; this is not a multi-node setup.
 
 An image rollback does **not** undo Flyway database migrations. Review schema
 compatibility before rolling back. MySQL data persists in the backend project's
-named volume. Configure encrypted off-host backups and a tested restore schedule
-before storing production data; the existing
-[database recovery procedure](database-recovery.md) describes backup/restore
-verification. Local Docker volume persistence is not a backup.
+named volume. The backend's daily encrypted off-host backup retains 14 days of
+artifacts and verifies each restore on a runner after its identity is configured.
+Its health workflow checks HTTPS, API, certificate lifetime and backup freshness
+every 15 minutes. See the [database recovery procedure](database-recovery.md) for
+activation, alerts and incident cutover. Local Docker volume persistence is not
+a backup.
 
 After deployment, verify `/healthz`, `/runtime-config.js`, `/api/v1/quizzes` and
 login/attempt completion over the public HTTPS origin. Inspect failures using
 `docker compose ... ps` and bounded service logs on the server. Do not print
-resolved Compose environments or upload database dumps to Actions artifacts.
+resolved Compose environments or upload plaintext database dumps to Actions artifacts.

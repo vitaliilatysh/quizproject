@@ -5,7 +5,7 @@ Spring Boot REST API для створення та проходження те�
 предметами, тестами, запитаннями та результатами.
 
 Frontend: [quizproject-web](https://github.com/vitaliilatysh/quizproject-web).
-Публічний застосунок: [http://164.92.163.71/](http://164.92.163.71/).
+Публічний застосунок: [https://164.92.163.71/](https://164.92.163.71/).
 
 ## Поточна архітектура
 
@@ -220,6 +220,8 @@ ID відповідей, їх правильність, знімки запит�
 | [DigitalOcean preflight](.github/workflows/digitalocean-preflight.yml) | вручну / зміни власних файлів у `master` | перевірка SSH і метаданих сервера |
 | [Prepare existing DigitalOcean deployment](.github/workflows/digitalocean-prepare.yml) | вручну / зміни власних файлів у `master` | підготовка наявного Compose-стека та резервної копії |
 | [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | production вручну; staging за opt-in | перевірка підпису й release gates, SSH rollout за digest |
+| [Production database backup](.github/workflows/database-backup.yml) | щодня о 02:20 UTC, зміни backup у `master`, вручну | зашифрований backup поза Droplet на 14 днів; відновлення та порівняння всіх таблиць на runner |
+| [Production health](.github/workflows/production-health.yml) | кожні 15 хвилин, вручну | HTTPS, API, строк сертифіката й актуальність перевіреного backup; один GitHub-інцидент при відмові |
 
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
 Гейт покриття залишається в CI. Повний Sonar-аналіз використовує JaCoCo для Java
@@ -264,6 +266,11 @@ Delivery публікує `ghcr.io/vitaliilatysh/quizproject:master` і `sha-<co
 відкату; дані зберігаються. Відкат образу не відкочує Flyway-міграції.
 Інструкції: [DigitalOcean deployment](docs/digitalocean-deployment.md) і
 [резервне копіювання та відновлення](docs/database-recovery.md).
+
+Для щоденного backup додайте `BACKUP_AGE_IDENTITY` у backend environment
+`production` і збережіть копію ключа окремо від Droplet. Покриття резервними
+копіями починається після першого успішного workflow; інструкція вище описує
+налаштування, перевірку відновлення та обмеження розкладу GitHub Actions.
 
 `deploy/kubernetes` містить довідкові Kustomize-маніфести для окремого ручного
 розгортання; поточний deployment workflow використовує Compose.
