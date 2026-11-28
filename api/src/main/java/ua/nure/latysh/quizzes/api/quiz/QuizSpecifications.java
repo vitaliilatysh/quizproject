@@ -15,6 +15,16 @@ public final class QuizSpecifications {
         return nameOrSubjectContains(search).and(hasAnyComplexity(complexities));
     }
 
+    /** EXISTS keeps one row per quiz and applies equally to the page and its count. */
+    public static Specification<Quiz> hasQuestions() {
+        return (root, query, builder) -> {
+            var questions = query.subquery(Integer.class);
+            var question = questions.from(Question.class);
+            questions.select(builder.literal(1)).where(builder.equal(question.get("quiz"), root));
+            return builder.exists(questions);
+        };
+    }
+
     public static Specification<Quiz> nameOrSubjectContains(String search) {
         if (search == null || search.isBlank()) {
             return Specification.unrestricted();

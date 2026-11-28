@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
@@ -11,7 +12,6 @@ import ua.nure.latysh.quizzes.api.identity.AccountService;
 import ua.nure.latysh.quizzes.api.identity.RegisterRequest;
 import ua.nure.latysh.quizzes.api.quiz.AnswerRepository;
 import ua.nure.latysh.quizzes.api.quiz.QuestionRepository;
-import ua.nure.latysh.quizzes.api.quiz.QuizRepository;
 import ua.nure.latysh.quizzes.api.result.ResultRepository;
 import ua.nure.latysh.quizzes.api.support.ResourceConflictException;
 
@@ -53,7 +53,7 @@ class AttemptCompletionConcurrencyIntegrationTest {
     private AccountService accountService;
 
     @Autowired
-    private QuizRepository quizRepository;
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private QuestionRepository questionRepository;
@@ -72,10 +72,22 @@ class AttemptCompletionConcurrencyIntegrationTest {
         String username = "concurrentx";
         accountService.register(new RegisterRequest(username, "Concurrent", "Student", "SecretPass1"));
 
-        int quizId = quizRepository.findAll().stream()
-                .filter(quiz -> "Test1".equals(quiz.getName()))
-                .findFirst().orElseThrow().getId();
+        jdbcTemplate.update("INSERT INTO subjects (name) VALUES ('Concurrency fixture')");
+        int subjectId = jdbcTemplate.queryForObject(
+                "SELECT id FROM subjects WHERE name = 'Concurrency fixture'", Integer.class);
+        jdbcTemplate.update("""
+                INSERT INTO quizzes (name, time_to_pass, level_id, subject_id)
+                SELECT 'Concurrency fixture', 5, MIN(id), ? FROM levels
+                """, subjectId);
+        int quizId = jdbcTemplate.queryForObject(
+                "SELECT id FROM quizzes WHERE name = 'Concurrency fixture'", Integer.class);
+        jdbcTemplate.update(
+                "INSERT INTO questions (question, quiz_id) VALUES ('A concurrency question', ?)", quizId);
         int questionId = questionRepository.findAllByQuiz_IdOrderByIdAsc(quizId).get(0).getId();
+        jdbcTemplate.update("""
+                INSERT INTO answers (answer, correct, question_id) VALUES
+                ('Yes', TRUE, ?), ('No', FALSE, ?), ('Maybe', FALSE, ?), ('Later', FALSE, ?)
+                """, questionId, questionId, questionId, questionId);
         int answerId = answerRepository.findAllByQuestion_IdOrderByIdAsc(questionId).get(0).getId();
         int attemptId = attemptService.start(quizId, username).attemptId();
 
