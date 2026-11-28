@@ -57,6 +57,16 @@ class EnvironmentTest(unittest.TestCase):
         # A different environment gets its own credentials and TLS configuration.
         PREPARE.prepare(self.base, "staging", "https://quiz.example.com")
         self.assertIn("SITE_ADDRESS=quiz.example.com", (self.base / "staging/frontend/.env").read_text())
+        self.assertIn("TLS_SERVER_NAME=quiz.example.com", (self.base / "staging/frontend/.env").read_text())
+
+    def test_https_ip_preserves_the_public_identity_for_sni_less_clients(self):
+        host = BOOTSTRAP_ORIGIN.removeprefix("http://")
+        origin = "https://" + host
+        self.configure(origin)
+        frontend = (self.base / "production/frontend/.env").read_text()
+        self.assertIn(f"SITE_ADDRESS={host}\n", frontend)
+        self.assertIn(f"TLS_SERVER_NAME={host}\n", frontend)
+        self.assertIn(f"PUBLIC_ORIGIN={origin}\n", (self.base / "production/backend/.env").read_text())
 
     def test_credentials_paths_queries_and_invalid_origins_are_rejected(self):
         for origin in ("https://u:p@quiz.example.com", "https://quiz.example.com/api", "https://quiz.example.com?x=y", "https://quiz.example.com#fragment", "file:///tmp/a", "https://quiz.example.com:8443", BOOTSTRAP_ORIGIN + ":443"):
