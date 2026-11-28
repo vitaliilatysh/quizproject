@@ -70,7 +70,7 @@ jobs:
           fi
           python3 -B deploy/digitalocean/database-backup.py capture \
             --output "$directory/archive" --recipient "$recipient" \
-            --source-script deploy/digitalocean/database-backup.py -- \
+            --send-script -- \
             ssh -T -p "$DO_SSH_PORT" -i "$directory/key" \
               -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
               -o "UserKnownHostsFile=$directory/known_hosts" \

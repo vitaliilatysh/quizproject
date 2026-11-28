@@ -18,6 +18,7 @@ import time
 
 DOCKER = ["docker", "--host=unix:///var/run/docker.sock"]
 AGE = ["age"]
+MANIFEST = "manifest.json"
 MYSQL_IMAGE = re.compile(r"(?:docker\.io/library/)?mysql(?::8\.4)?@sha256:[a-f0-9]{64}")
 DUMP_FLAGS = ("--single-transaction --quick --no-tablespaces --set-gtid-purged=OFF "
               "--routines --events --triggers --hex-blob --order-by-primary "
@@ -43,7 +44,7 @@ def private(path):
     info = path.lstat()
     if not path.is_file() or path.is_symlink() or info.st_mode & 0o077:
         raise ValueError("Expected a private regular file.")
-    return path
+    return path.resolve(strict=True)
 
 
 def write_private(path, value):
@@ -53,7 +54,14 @@ def write_private(path, value):
 
 def file_checksum(path):
     with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
+        return stream_checksum(handle)
+
+
+def stream_checksum(stream):
+    checksum = hashlib.sha256()
+    while chunk := stream.read(65536):
+        checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 def mysql_args(container, sql=None, *, source_database=False):
@@ -75,7 +83,7 @@ def dump_args(container, database=None):
 def validate_metadata(data):
     if not isinstance(data, dict):
         raise ValueError("Expected backup metadata.")
-    if data.get("format") != 1 or not re.fullmatch(r"[A-Za-z0-9_]{1,64}", data.get("database", "")):
+    if data.get("format") != 1 or not re.fullmatch(r"\w{1,64}", data.get("database", ""), re.ASCII):
         raise ValueError("Invalid database backup metadata.")
     if not MYSQL_IMAGE.fullmatch(data.get("mysql_image", "")):
         raise ValueError("Restore requires an immutable official MySQL image.")
@@ -163,7 +171,7 @@ def stop(process):
                     stream.close()
 
 
-def capture(output, recipient, source, source_script=None):
+def capture(output, recipient, source, send_script=False):
     if not source or not re.fullmatch(r"age1[a-z0-9]+", recipient):
         raise ValueError("A source command and an age recipient are required.")
     output.mkdir(mode=0o700)
@@ -171,7 +179,7 @@ def capture(output, recipient, source, source_script=None):
     producer = encryptor = None
     try:
         with contextlib.ExitStack() as files:
-            script = files.enter_context(source_script.open("rb")) if source_script else subprocess.DEVNULL
+            script = files.enter_context(Path(__file__).open("rb")) if send_script else subprocess.DEVNULL
             producer = subprocess.Popen(source, stdin=script, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL, env=environment())
             header = producer.stdout.readline(8193)
@@ -197,22 +205,33 @@ def capture(output, recipient, source, source_script=None):
         metadata.update({"created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                          "dump_sha256": checksum.hexdigest(), "dump_bytes": size,
                          "archive_sha256": file_checksum(archive)})
-        write_private(output / "manifest.json", json.dumps(metadata, indent=2).encode() + b"\n")
+        write_private(output / MANIFEST, json.dumps(metadata, indent=2).encode() + b"\n")
         return metadata
     except Exception:
         archive.unlink(missing_ok=True)
-        (output / "manifest.json").unlink(missing_ok=True)
+        (output / MANIFEST).unlink(missing_ok=True)
         raise
     finally:
         stop(producer)
         stop(encryptor)
 
 
+def wait_ready(name):
+    for attempt in range(60):
+        try:
+            command(mysql_args(name, "SELECT 1"), timeout=5)
+            return
+        except (RuntimeError, subprocess.TimeoutExpired):
+            if attempt == 59:
+                raise RuntimeError("Isolated restore database did not become ready.") from None
+            time.sleep(2)
+
+
 def verify(output, identity):
-    private(identity)
-    metadata = json.loads((output / "manifest.json").read_text())
+    identity = private(identity)
+    metadata = json.loads((output / MANIFEST).read_text())
     validate_metadata(metadata)
-    archive = output / "database.sql.gz.age"
+    archive = (output / "database.sql.gz.age").resolve(strict=True)
     if file_checksum(archive) != metadata.get("archive_sha256"):
         raise ValueError("Encrypted backup checksum differs.")
     if not re.fullmatch(r"[a-f0-9]{64}", metadata.get("dump_sha256", "")):
@@ -228,15 +247,8 @@ def verify(output, identity):
                           "--memory", "1g", "--pids-limit", "256", "--env", "MYSQL_ROOT_PASSWORD",
                           metadata["mysql_image"]], extra={"MYSQL_ROOT_PASSWORD": secrets.token_hex(32)}, timeout=180)
         created = True
-        for attempt in range(60):
-            try:
-                command(mysql_args(name, "SELECT 1"), timeout=5)
-                break
-            except (RuntimeError, subprocess.TimeoutExpired):
-                if attempt == 59:
-                    raise RuntimeError("Isolated restore database did not become ready.") from None
-                time.sleep(2)
-        decryptor = subprocess.Popen(AGE + ["-d", "-i", str(identity), str(archive)],
+        wait_ready(name)
+        decryptor = subprocess.Popen(AGE + ["-d", "-i", str(identity), "--", str(archive)],
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment())
         importer = subprocess.Popen(mysql_args(name), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, env=environment())
@@ -256,7 +268,7 @@ def verify(output, identity):
         restored = subprocess.Popen(dump_args(name, metadata["database"]), stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, env=environment())
         try:
-            result = hashlib.file_digest(restored.stdout, "sha256").hexdigest()
+            result = stream_checksum(restored.stdout)
             if restored.wait(timeout=300) or result != metadata["dump_sha256"]:
                 raise RuntimeError("Restored schema/data differ from the source snapshot.")
         finally:
@@ -278,7 +290,8 @@ def main():
     capture_parser = commands.add_parser("capture")
     capture_parser.add_argument("--output", type=Path, required=True)
     capture_parser.add_argument("--recipient", required=True)
-    capture_parser.add_argument("--source-script", type=Path)
+    capture_parser.add_argument("--send-script", action="store_true",
+                                help="Send this reviewed script to the source command on stdin.")
     capture_parser.add_argument("source", nargs=argparse.REMAINDER)
     check = commands.add_parser("verify")
     check.add_argument("--output", type=Path, required=True)
@@ -290,7 +303,7 @@ def main():
             dump_production(args.root)
         elif args.mode == "capture":
             source = args.source[1:] if args.source[:1] == ["--"] else args.source
-            print(json.dumps(capture(args.output, args.recipient, source, args.source_script)))
+            print(json.dumps(capture(args.output, args.recipient, source, args.send_script)))
         else:
             print(json.dumps(verify(args.output, args.identity)))
     except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError):

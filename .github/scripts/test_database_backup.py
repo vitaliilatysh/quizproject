@@ -133,10 +133,8 @@ class BackupTest(unittest.TestCase):
                 after = len([c for c in self.calls() if c[:2] == ["docker", "rm"]])
                 self.assertEqual(after - before, 0 if failure == "run" else 1)
 
-    def test_source_script_invalid_headers_and_existing_output_are_handled(self):
-        script = self.root / "source.py"
-        script.write_text("# trusted source")
-        BACKUP.capture(self.output, "age1test", self.source, script)
+    def test_reviewed_script_invalid_headers_and_existing_output_are_handled(self):
+        BACKUP.capture(self.output, "age1test", self.source, send_script=True)
         with self.assertRaises(FileExistsError):
             self.capture()
         other = self.root / "bad"
@@ -186,12 +184,29 @@ class BackupTest(unittest.TestCase):
         path = self.root / ".deploy.lock"
         with path.open("a") as held:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with patch.object(BACKUP.time, "monotonic", side_effect=[0, 61]), self.assertRaises(RuntimeError):
-                with BACKUP.deployment_lock(self.root): pass
+            with patch.object(BACKUP.time, "monotonic", side_effect=[0, 61]), \
+                    self.assertRaises(RuntimeError), BACKUP.deployment_lock(self.root):
+                self.fail("A held deployment lock must prevent a concurrent backup.")
         path.unlink()
         path.symlink_to(self.identity)
-        with self.assertRaises(ValueError):
-            with BACKUP.deployment_lock(self.root): pass
+        with self.assertRaises(ValueError), BACKUP.deployment_lock(self.root):
+            self.fail("A symlink must not be used as a deployment lock.")
+
+    def test_readiness_retries_have_a_deadline_and_remove_failed_restore_containers(self):
+        with patch.object(BACKUP, "command", side_effect=[RuntimeError(),
+                          subprocess.TimeoutExpired("mysql", 5), b"1"]), \
+                patch.object(BACKUP.time, "sleep") as pause:
+            BACKUP.wait_ready("isolated")
+            self.assertEqual(pause.call_count, 2)
+        with patch.object(BACKUP, "command", side_effect=RuntimeError()), \
+                patch.object(BACKUP.time, "sleep") as pause, self.assertRaisesRegex(RuntimeError, "ready"):
+            BACKUP.wait_ready("isolated")
+        self.assertEqual(pause.call_count, 59)
+        self.capture()
+        with patch.object(BACKUP, "wait_ready", side_effect=RuntimeError()), self.assertRaises(RuntimeError):
+            BACKUP.verify(self.output, self.identity)
+        self.assertEqual(len([c for c in self.calls() if c[:2] == ["docker", "run"]]), 1)
+        self.assertEqual(len([c for c in self.calls() if c[:2] == ["docker", "rm"]]), 1)
 
     def test_dump_requires_innodb_and_keeps_raw_sql_inside_the_protocol_stream(self):
         output = io.BytesIO()
