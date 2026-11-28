@@ -274,7 +274,8 @@ def prepare(base, origin):
         raise FileExistsError("Existing deployment files cannot be overwritten.")
     services = services_from(json.loads(docker(["inspect", *CONTAINERS])))
     backend_text = dotenv(credentials(services, origin))
-    frontend_text = dotenv({"SITE_ADDRESS": site, "HTTP_PORT": str(port), "HTTPS_PORT": "443"})
+    frontend_text = dotenv({"SITE_ADDRESS": site, "TLS_SERVER_NAME": urlsplit(origin).hostname,
+                           "HTTP_PORT": str(port), "HTTPS_PORT": "443"})
     rollback_text = snapshot(services)
     release = backend / "releases/0-0"
     if release.exists():

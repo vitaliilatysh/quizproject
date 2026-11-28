@@ -62,7 +62,7 @@ cleans only its newly created state files and retains completed backups.
 
 Once preparation succeeds, deploy backend first and frontend second using the
 normal **Deploy to DigitalOcean** workflows. Bootstrap origin is
-`http://164.92.163.71`; set the server origin/site to your HTTPS domain before
+`http://164.92.163.71`; set the server origin/site to a trusted HTTPS origin before
 using real credentials. Image rollback still does not reverse Flyway migrations;
 the MySQL dump is the separate database recovery point.
 
@@ -94,9 +94,18 @@ command to refuse; rerunning it cannot silently rotate database credentials.
 For a domain already pointing to this Droplet, pass `--origin https://quiz.your-domain.com`
 instead. Caddy obtains and renews certificates and persists them in Docker
 volumes. When adding a domain later, update backend `PUBLIC_ORIGIN` and frontend
-`SITE_ADDRESS` in the server's `.env` files and redeploy both components.
+`SITE_ADDRESS` and `TLS_SERVER_NAME` in the server's `.env` files and redeploy both components.
 
-HTTP on an IP is for initial connectivity checks; configure a domain and HTTPS
+A paid domain is not required for HTTPS. The frontend's Caddy 2.11+ configuration
+can request a trusted Let's Encrypt IP certificate using the `shortlived` profile
+(160-hour validity with automatic renewal). Setup records `TLS_SERVER_NAME` for
+clients that connect by IP without sending SNI. For the existing HTTP deployment,
+deploy the updated frontend configuration, then run its **Configure DigitalOcean
+HTTPS** workflow from `main`: inspect first, then enable. It updates both server
+origins under the shared lock, keeps private backups and restores the previous
+settings if certificate or public endpoint verification fails.
+
+HTTP on an IP is for initial connectivity checks; configure trusted HTTPS
 before sending passwords or other sensitive data. The domain is not purchased
 by these workflows. Only public 80/443 and the intended SSH port should be
 reachable. MySQL, Redis, API and actuator have no host port mappings.
