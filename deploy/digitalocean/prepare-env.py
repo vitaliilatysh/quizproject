@@ -56,7 +56,11 @@ def prepare(base, environment, origin):
         "REDIS_PASSWORD": secrets.token_hex(32),
     }
     backend_text = "".join(f"{name}={value}\n" for name, value in credentials.items())
-    frontend_text = f"SITE_ADDRESS={site}\nTLS_SERVER_NAME={urlsplit(origin).hostname}\nHTTP_PORT={http_port}\nHTTPS_PORT=443\n"
+    frontend_text = (
+        f"SITE_ADDRESS={site}\n"
+        f"TLS_SERVER_NAME={urlsplit(origin).hostname}\n"
+        f"HTTP_PORT={http_port}\nHTTPS_PORT=443\n"
+    )
     for directory in (backend, frontend):
         (directory / "releases").mkdir(parents=True, mode=0o700, exist_ok=True)
         directory.chmod(0o700)
