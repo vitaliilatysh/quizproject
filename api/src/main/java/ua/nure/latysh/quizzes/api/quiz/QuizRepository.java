@@ -29,12 +29,10 @@ public interface QuizRepository extends JpaRepository<Quiz, Integer>, JpaSpecifi
     }
 
     /**
-     * Counts subjects that actually carry a quiz, which is not the same as the
-     * number of rows in {@code subjects}. The home page derived this figure
-     * from the quiz list, so a subject with no quizzes has never been included;
-     * counting the table instead would silently inflate the number shown.
+     * Counts subjects represented in the public catalogue. Subjects whose
+     * quizzes have no questions are only visible to administrators.
      */
-    @Query("SELECT COUNT(DISTINCT q.subject.id) FROM Quiz q")
+    @Query("SELECT COUNT(DISTINCT q.quiz.subject.id) FROM Question q")
     long countDistinctSubjects();
 
     @Query("SELECT q FROM Quiz q JOIN FETCH q.subject JOIN FETCH q.level WHERE q.id = :quizId")

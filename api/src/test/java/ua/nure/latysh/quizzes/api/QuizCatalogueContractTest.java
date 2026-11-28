@@ -55,6 +55,7 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
     @Test
     @Transactional
     void findsLiteralWildcardsAndTheEscapeCharacterInNamesAndSubjects() {
+        addListsQuestion();
         jdbcTemplate.update("UPDATE quizzes SET name = ? WHERE id = 1", "50%_! quiz");
         jdbcTemplate.update("UPDATE subjects SET name = ? WHERE id = 2", "50%_! subject");
 
@@ -71,7 +72,7 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-RateLimit-Limit", "100"))
                 .andExpect(header().string("X-Page-Number", "0"))
-                .andExpect(header().string("X-Total-Count", "2"))
+                .andExpect(header().string("X-Total-Count", "1"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$[0].id").value(1))
                 .andExpect(jsonPath("$[0].name").value("Java syntax"))
@@ -79,7 +80,7 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
                 .andExpect(jsonPath("$[0].complexity").value("low"))
                 .andExpect(jsonPath("$[0].timeToPassMinutes").value(5))
                 .andExpect(jsonPath("$[0].totalQuestions").value(2))
-                .andExpect(jsonPath("$[1].totalQuestions").value(0));
+                .andExpect(jsonPath("$.length()").value(1));
 
         mockMvc.perform(get("/api/v1/quizzes/2"))
                 .andExpect(status().isOk())
@@ -87,7 +88,9 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
     }
 
     @Test
+    @Transactional
     void paginatesCollectionEndpointsWithoutChangingTheirArrayShape() throws Exception {
+        addListsQuestion();
         mockMvc.perform(get("/api/v1/quizzes").param("page", "1").param("size", "1"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Page-Number", "1"))
@@ -154,7 +157,9 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
     // inside the process can pass a null just as easily, and both have to drop
     // out before the query is built — an empty IN clause fails outright.
     @Test
+    @Transactional
     void ignoresLevelLabelsThatAreBlankOrAbsent() {
+        addListsQuestion();
         var everything = quizQueryService.findAll(null, null, PageRequest.of(0, 20));
         var withJunk = quizQueryService.findAll(
                 null, Arrays.asList(null, "   ", ""), PageRequest.of(0, 20));
@@ -169,7 +174,9 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
     }
 
     @Test
+    @Transactional
     void searchesQuizzesByNameAndSubjectInTheDatabase() throws Exception {
+        addListsQuestion();
         // "Java syntax" sits under subject "Java Basics", so it would match on
         // either column. "Lists" and "Collections" separate the two cleanly.
         mockMvc.perform(catalogue("192.0.2.80").param("search", "lists"))
@@ -208,7 +215,9 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
     }
 
     @Test
+    @Transactional
     void filtersQuizzesByStoredLevelLabel() throws Exception {
+        addListsQuestion();
         mockMvc.perform(catalogue("192.0.2.82").param("complexity", "low"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Total-Count", "1"))
@@ -237,15 +246,17 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
         // emptiness off the raw list would send an empty IN clause and fail.
         mockMvc.perform(catalogue("192.0.2.83").param("complexity", ""))
                 .andExpect(status().isOk())
-                .andExpect(header().string("X-Total-Count", "2"));
+                .andExpect(header().string("X-Total-Count", "1"));
 
         mockMvc.perform(catalogue("192.0.2.83").param("search", "   "))
                 .andExpect(status().isOk())
-                .andExpect(header().string("X-Total-Count", "2"));
+                .andExpect(header().string("X-Total-Count", "1"));
     }
 
     @Test
+    @Transactional
     void combinesSearchComplexityAndPagingInOneQuery() throws Exception {
+        addListsQuestion();
         mockMvc.perform(catalogue("192.0.2.84")
                         .param("search", "java")
                         .param("complexity", "low"))
@@ -284,15 +295,15 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
 
     @Test
     void reportsCatalogueTotalsWithoutFetchingTheCatalogue() throws Exception {
-        // The fixture holds two quizzes across two subjects.
+        // The empty Lists quiz and its subject do not appear in the public catalogue.
         mockMvc.perform(get("/api/v1/quizzes/summary").with(request -> {
                     request.setRemoteAddr("192.0.2.86");
                     return request;
                 }))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("public")))
-                .andExpect(jsonPath("$.totalQuizzes").value(2))
-                .andExpect(jsonPath("$.totalSubjects").value(2));
+                .andExpect(jsonPath("$.totalQuizzes").value(1))
+                .andExpect(jsonPath("$.totalSubjects").value(1));
     }
 
     @Test
@@ -318,5 +329,8 @@ class QuizCatalogueContractTest extends ApiContractTestBase {
                     return request;
                 }))
                 .andExpect(status().isNotFound());
+    }
+    private void addListsQuestion() {
+        jdbcTemplate.update("INSERT INTO questions (id, question, quiz_id) VALUES (99, 'A list question', 2)");
     }
 }

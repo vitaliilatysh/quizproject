@@ -56,10 +56,8 @@ class QuizCatalogueIntegrationTest {
 
     @Test
     void countsOnlySubjectsThatCarryAQuiz() {
-        // The production seed has four subjects but only three of them are used
-        // by a quiz — 'Java Array' has none. The home page derived this figure
-        // from the quiz list, so counting the subjects table instead would show
-        // a larger number than the catalogue actually offers to browse.
+        // Only the two examples with questions appear publicly. Subjects whose
+        // quizzes are still empty must not inflate the home-page totals.
         QuizCatalogueSummary summary = quizQueryService.summary();
 
         assertThat(summary.totalQuizzes())
@@ -68,6 +66,10 @@ class QuizCatalogueIntegrationTest {
         assertThat(summary.totalSubjects())
                 .isPositive()
                 .isLessThan(subjectRepository.count());
+        assertThat(summary.totalQuizzes()).isEqualTo(2);
+        assertThat(summary.totalSubjects()).isEqualTo(2);
+        assertThat(quizQueryService.findAll(null, null, PageRequest.of(0, 100)).getContent())
+                .allSatisfy(quiz -> assertThat(quiz.totalQuestions()).isPositive());
     }
 
     @Test
