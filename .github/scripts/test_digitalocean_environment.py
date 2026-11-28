@@ -60,11 +60,13 @@ class EnvironmentTest(unittest.TestCase):
         self.assertIn("TLS_SERVER_NAME=quiz.example.com", (self.base / "staging/frontend/.env").read_text())
 
     def test_https_ip_preserves_the_public_identity_for_sni_less_clients(self):
-        self.configure("https://164.92.163.71")
+        host = BOOTSTRAP_ORIGIN.removeprefix("http://")
+        origin = "https://" + host
+        self.configure(origin)
         frontend = (self.base / "production/frontend/.env").read_text()
-        self.assertIn("SITE_ADDRESS=164.92.163.71\n", frontend)
-        self.assertIn("TLS_SERVER_NAME=164.92.163.71\n", frontend)
-        self.assertIn("PUBLIC_ORIGIN=https://164.92.163.71\n", (self.base / "production/backend/.env").read_text())
+        self.assertIn(f"SITE_ADDRESS={host}\n", frontend)
+        self.assertIn(f"TLS_SERVER_NAME={host}\n", frontend)
+        self.assertIn(f"PUBLIC_ORIGIN={origin}\n", (self.base / "production/backend/.env").read_text())
 
     def test_credentials_paths_queries_and_invalid_origins_are_rejected(self):
         for origin in ("https://u:p@quiz.example.com", "https://quiz.example.com/api", "https://quiz.example.com?x=y", "https://quiz.example.com#fragment", "file:///tmp/a", "https://quiz.example.com:8443", BOOTSTRAP_ORIGIN + ":443"):
