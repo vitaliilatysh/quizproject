@@ -156,7 +156,10 @@ jobs:
             exit 1
           fi
 
-      - name: Verify MySQL backup and restore on a fresh instance
+      - name: Set up backup encryption
+        uses: ./.github/actions/setup-age
+
+      - name: Verify encrypted backup and restore on a fresh instance
         run: bash .github/scripts/verify-backup-restore.sh
 
       # Keep workflow_run subscribed to the actual image publisher name.

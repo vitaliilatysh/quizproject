@@ -1,0 +1,18 @@
+name: Set up age
+description: Install the pinned authenticated backup encryption tool
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+        directory=$(mktemp -d "$RUNNER_TEMP/quiz-age.XXXXXXXX")
+        curl --fail --silent --show-error --location --retry 2 \
+          --proto '=https' --tlsv1.2 \
+          https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz \
+          --output "$directory/age.tar.gz"
+        echo 'cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10  age.tar.gz' > "$directory/checksum"
+        (cd "$directory" && sha256sum --check checksum)
+        tar --extract --gzip --file "$directory/age.tar.gz" --directory "$directory"
+        echo "$directory/age" >> "$GITHUB_PATH"

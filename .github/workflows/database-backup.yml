@@ -1,0 +1,111 @@
+name: Production database backup
+
+on:
+  schedule:
+    - cron: '20 2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/database-backup.yml
+      - .github/actions/setup-age/**
+      - deploy/digitalocean/database-backup.py
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: production-maintenance
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/master'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out trusted backup code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up authenticated encryption
+        uses: ./.github/actions/setup-age
+
+      - name: Capture an encrypted production snapshot
+        id: capture
+        env:
+          DO_HOST: ${{ vars.DO_HOST }}
+          DO_SSH_USER: ${{ vars.DO_SSH_USER || 'deploy' }}
+          DO_SSH_PORT: ${{ vars.DO_SSH_PORT || '22' }}
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+          BACKUP_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in DO_HOST DO_SSH_USER DO_SSH_KEY DO_KNOWN_HOSTS BACKUP_AGE_IDENTITY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Configure ${name} in the production GitHub environment."
+              exit 1
+            fi
+          done
+          [[ "$DO_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$DO_SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$DO_SSH_PORT" =~ ^[0-9]{1,5}$ ]]
+          ((10#$DO_SSH_PORT >= 1 && 10#$DO_SSH_PORT <= 65535))
+          umask 077
+          directory=$(mktemp -d "$RUNNER_TEMP/quiz-production-backup.XXXXXXXX")
+          echo "QUIZ_BACKUP_WORKDIR=$directory" >> "$GITHUB_ENV"
+          printf '%s\n' "$DO_SSH_KEY" > "$directory/key"
+          printf '%s\n' "$DO_KNOWN_HOSTS" > "$directory/known_hosts"
+          printf '%s\n' "$BACKUP_AGE_IDENTITY" > "$directory/identity"
+          unset DO_SSH_KEY DO_KNOWN_HOSTS BACKUP_AGE_IDENTITY
+          if ! recipient=$(age-keygen -y "$directory/identity" 2>/dev/null); then
+            echo '::error::BACKUP_AGE_IDENTITY is not a valid age identity.'
+            exit 1
+          fi
+          python3 -B deploy/digitalocean/database-backup.py capture \
+            --output "$directory/archive" --recipient "$recipient" \
+            -- \
+            ssh -T -p "$DO_SSH_PORT" -i "$directory/key" \
+              -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o "UserKnownHostsFile=$directory/known_hosts" \
+              -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+              "$DO_SSH_USER@$DO_HOST" 'python3 -B - dump' < deploy/digitalocean/database-backup.py
+
+      # Preserve a completed snapshot even if its subsequent restore drill fails.
+      # Only a successful workflow marks the snapshot verified.
+      - name: Retain the encrypted off-host snapshot
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: production-db-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.QUIZ_BACKUP_WORKDIR }}/archive
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Restore and compare every table on an isolated MySQL
+        shell: bash
+        run: |
+          python3 -B deploy/digitalocean/database-backup.py verify \
+            --output "$QUIZ_BACKUP_WORKDIR/archive" --identity "$QUIZ_BACKUP_WORKDIR/identity" \
+            > "$QUIZ_BACKUP_WORKDIR/verified.json"
+          cat "$QUIZ_BACKUP_WORKDIR/verified.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report a backup incident
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/report-incident.sh failure
+
+      - name: Remove temporary credentials and archive copies
+        if: always()
+        shell: bash
+        run: |
+          if [[ -n "${QUIZ_BACKUP_WORKDIR:-}" ]]; then
+            [[ "$QUIZ_BACKUP_WORKDIR" == "$RUNNER_TEMP/quiz-production-backup."* ]]
+            rm -rf -- "$QUIZ_BACKUP_WORKDIR"
+          fi
