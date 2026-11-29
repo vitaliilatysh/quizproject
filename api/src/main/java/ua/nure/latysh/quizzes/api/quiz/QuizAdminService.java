@@ -60,15 +60,8 @@ public class QuizAdminService {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public QuizResponse createQuiz(QuizRequest request) {
-        Subject subject = requireSubject(request.subjectId());
-        Level level = requireLevel(request.levelId());
-        String name = request.name().trim();
         var quiz = new Quiz();
-        quiz.setName(name);
-        quiz.setTimeToPass(request.timeToPassMinutes());
-        quiz.setLevel(level);
-        quiz.setSubject(subject);
-        ResourceErrors.saveUnique("Quiz", name, () -> quizRepository.saveAndFlush(quiz));
+        save(quiz, request);
         return toQuizResponse(quiz, 0);
     }
 
@@ -76,6 +69,11 @@ public class QuizAdminService {
     public QuizResponse updateQuiz(int quizId, QuizRequest request) {
         Quiz quiz = quizRepository.findByIdFetchingSubjectAndLevel(quizId)
                 .orElseThrow(() -> ResourceErrors.missing("Quiz", quizId));
+        save(quiz, request);
+        return toQuizResponse(quiz, questionRepository.countByQuiz_Id(quizId));
+    }
+
+    private void save(Quiz quiz, QuizRequest request) {
         Subject subject = requireSubject(request.subjectId());
         Level level = requireLevel(request.levelId());
         String name = request.name().trim();
@@ -84,7 +82,6 @@ public class QuizAdminService {
         quiz.setLevel(level);
         quiz.setSubject(subject);
         ResourceErrors.saveUnique("Quiz", name, () -> quizRepository.saveAndFlush(quiz));
-        return toQuizResponse(quiz, questionRepository.countByQuiz_Id(quizId));
     }
 
     /**
