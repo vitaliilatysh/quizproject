@@ -29,6 +29,8 @@ notify() {
              message='HTTPS, API and a fresh verified backup are healthy again.' ;;
     test)    headers=(-H 'Title: Quiz production alert test' -H 'Priority: default' -H 'Tags: bell')
              message='Push alerts for production monitoring are working.' ;;
+    *)       echo "::error::Unknown push alert kind." >&2
+             return 1 ;;
   esac
   # curl errors never include the topic path; stderr is dropped regardless.
   if ! printf '%s\n' "$message" | curl --fail --silent --max-time 10 --retry 2 --output /dev/null \
