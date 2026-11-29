@@ -216,7 +216,7 @@ ID відповідей, їх правильність, знімки запит�
 | [CI](.github/workflows/ci.yml) | PR, push у `master`, вручну | Python-тести automation, Compose, unit/contract/integration-тести, покриття, JAR і OpenAPI artifact |
 | [SonarQube analysis](.github/workflows/sonarqube.yml) | PR, push у `master`, вручну | JaCoCo, покриття Python-скриптів, SonarCloud і блокувальний quality gate |
 | [Backend container delivery](.github/workflows/container.yml) | PR, push у `master`, вручну | Docker build, Trivy, smoke-тести MySQL/Redis і Compose; публікація образу з основної гілки |
-| [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | після перевірок, кожні 15 хвилин, вручну | squash перевірених Dependabot PR |
+| [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | після перевірок, кожні 15 хвилин, вручну | squash перевірених patch/minor Dependabot PR |
 | [DigitalOcean preflight](.github/workflows/digitalocean-preflight.yml) | вручну / зміни власних файлів у `master` | перевірка SSH і метаданих сервера |
 | [Prepare existing DigitalOcean deployment](.github/workflows/digitalocean-prepare.yml) | вручну / зміни власних файлів у `master` | підготовка наявного Compose-стека та резервної копії |
 | [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `master`; вручну для rollback | перевірка підпису й release gates, SSH rollout за digest |
@@ -230,8 +230,10 @@ SonarCloud потребує `SONAR_TOKEN`; job пропускається для
 Для ручного аналізу запустіть **SonarQube analysis → Run workflow**;
 для повторення локально відтворіть обидва кроки збору покриття з workflow перед `sonar`.
 
-Dependabot auto-merge перевіряє всі обов'язкові workflows для поточного SHA,
-конфлікти та `Changes requested`. Після мержа через `GITHUB_TOKEN` він явно запускає
+Dependabot auto-merge мержить лише patch- і minor-оновлення (за метаданими
+`update-type` у коміті Dependabot); major-оновлення та PR без цих метаданих
+лишаються відкритими для ручного рев'ю. Він перевіряє всі обов'язкові workflows
+для поточного SHA, конфлікти та `Changes requested`. Після мержа через `GITHUB_TOKEN` він явно запускає
 перевірки й публікацію на `master`, після чого deployment запускається автоматично.
 
 ## Контейнер і DigitalOcean
