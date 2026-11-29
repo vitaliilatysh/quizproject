@@ -27,6 +27,47 @@ DUMP_FLAGS = ("--single-transaction --quick --no-tablespaces --set-gtid-purged=O
 CLEAN = {"APP_IMAGE", "DEPLOY_ENV", "PUBLIC_ORIGIN", "MYSQL_IMAGE", "MYSQL_DATABASE", "MYSQL_USER",
          "MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD", "REDIS_IMAGE", "REDIS_PASSWORD", "DOCKER_HOST",
          "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}
+REDUNDANT_CHARSET = re.compile(
+    rb"^(?P<prefix>  `\w+` (?:(?:var)?char\([0-9]+\)|(?:tiny|medium|long)?text) )"
+    rb"CHARACTER SET (?P<charset>[a-z0-9]+) (?P<collation>COLLATE (?P=charset)_[a-z0-9_]+)(?=[ ,\r\n])")
+
+
+class DumpChecksum:
+    """Hash bounded dump lines, canonicalizing only redundant column charset syntax."""
+
+    def __init__(self):
+        self.checksum = hashlib.sha256()
+        self.line_start = True
+        self.in_table = False
+        self.top_level = True
+
+    def normalize(self, chunk):
+        if chunk.startswith(b"DELIMITER "):
+            self.top_level = chunk.strip() == b"DELIMITER ;"
+            self.in_table = False
+        if self.top_level:
+            if chunk.startswith(b"CREATE TABLE `"):
+                self.in_table = True
+            elif chunk.startswith(b") "):
+                self.in_table = False
+        if self.top_level and self.in_table:
+            return REDUNDANT_CHARSET.sub(rb"\g<prefix>\g<collation>", chunk, count=1)
+        return chunk
+
+    def update(self, chunk):
+        normalized = self.normalize(chunk) if self.line_start else chunk
+        self.line_start = chunk.endswith(b"\n")
+        self.checksum.update(normalized)
+
+    def hexdigest(self):
+        return self.checksum.hexdigest()
+
+
+def canonical_checksum(stream):
+    checksum = DumpChecksum()
+    while chunk := stream.readline(65536):
+        checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 def environment(extra=None):
@@ -265,10 +306,11 @@ def verify(output, identity):
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment())
         importer = subprocess.Popen(mysql_args(name), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, env=environment())
-        checksum, size = hashlib.sha256(), 0
+        checksum, canonical, size = hashlib.sha256(), DumpChecksum(), 0
         with gzip.GzipFile(fileobj=decryptor.stdout) as data:
-            while chunk := data.read(65536):
+            while chunk := data.readline(65536):
                 checksum.update(chunk)
+                canonical.update(chunk)
                 size += len(chunk)
                 if size > metadata["dump_bytes"]:
                     raise ValueError("Decrypted dump is larger than its manifest.")
@@ -281,12 +323,13 @@ def verify(output, identity):
         restored = subprocess.Popen(dump_args(name, metadata["database"]), stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, env=environment())
         try:
-            result = stream_checksum(restored.stdout)
-            if restored.wait(timeout=300) or result != metadata["dump_sha256"]:
+            result = canonical_checksum(restored.stdout)
+            if restored.wait(timeout=300) or result != canonical.hexdigest():
                 raise RuntimeError("Restored schema/data differ from the source snapshot.")
         finally:
             stop(restored)
-        return {"verified": True, "dump_bytes": size, "dump_sha256": result,
+        return {"verified": True, "dump_bytes": size, "dump_sha256": checksum.hexdigest(),
+                "canonical_sha256": result,
                 "seconds": round(time.monotonic() - started, 2)}
     finally:
         stop(decryptor)

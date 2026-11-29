@@ -296,5 +296,50 @@ sys.exit(backup.main())
                 self.assertEqual(BACKUP.main(), 0)
 
 
+class CanonicalDumpTest(unittest.TestCase):
+    def digest(self, data):
+        return BACKUP.canonical_checksum(io.BytesIO(data))
+
+    def test_equivalent_column_charset_syntax_preserves_every_other_schema_and_data_byte(self):
+        source = (b"CREATE TABLE `example` (\n"
+                  b"  `name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL "
+                  b"COMMENT 'CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',\n"
+                  b"  `details` text COLLATE utf8mb4_unicode_ci\n"
+                  b") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n"
+                  b"INSERT INTO `example` VALUES ('first','CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');\n")
+        restored = source.replace(b"varchar(255) COLLATE", b"varchar(255) CHARACTER SET utf8mb4 COLLATE")
+        restored = restored.replace(b"text COLLATE", b"text CHARACTER SET utf8mb4 COLLATE")
+        self.assertEqual(self.digest(source), hashlib.sha256(source).hexdigest())
+        self.assertEqual(self.digest(source), self.digest(restored))
+        variants = [restored.replace(b"varchar(255)", b"varchar(254)"),
+                    restored.replace(b"utf8mb4_unicode_ci", b"utf8mb4_bin", 1),
+                    restored.replace(b"CHARACTER SET utf8mb4", b"CHARACTER SET latin1", 1),
+                    restored.replace(b"'first'", b"'changed'"),
+                    restored.replace(b"COMMENT 'CHARACTER", b"COMMENT 'character"),
+                    restored.replace(b"ENGINE=InnoDB", b"ENGINE=MyISAM")]
+        for changed in variants:
+            with self.subTest(checksum=self.digest(changed)):
+                self.assertNotEqual(self.digest(source), self.digest(changed))
+
+    def test_routine_literals_are_never_normalized_as_table_definitions(self):
+        routine = (b"DELIMITER ;;\nCREATE PROCEDURE `example`()\nBEGIN\nSELECT 'literal\n"
+                   b"CREATE TABLE `fake` (\n"
+                   b"  `v` varchar(2) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci\n"
+                   b") ENGINE=InnoDB;';\nEND;;\nDELIMITER ;\n")
+        self.assertEqual(self.digest(routine), hashlib.sha256(routine).hexdigest())
+        table = (b"CREATE TABLE `real` (\n"
+                 b"  `v` varchar(2) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci\n"
+                 b") ENGINE=InnoDB;\n")
+        canonical = table.replace(b" CHARACTER SET utf8mb4", b"")
+        self.assertEqual(self.digest(routine + table), hashlib.sha256(routine + canonical).hexdigest())
+
+    def test_long_lines_do_not_restart_column_parsing_at_a_buffer_boundary(self):
+        prefix = b"  `v` varchar(2) COLLATE utf8mb4_unicode_ci COMMENT '"
+        comment = prefix + b"x" * (65536 - len(prefix))
+        comment += b"  `fake` varchar(2) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci';\n"
+        data = b"CREATE TABLE `example` (\n" + comment + b") ENGINE=InnoDB;\n"
+        self.assertEqual(self.digest(data), hashlib.sha256(data).hexdigest())
+
+
 if __name__ == "__main__":
     unittest.main()
