@@ -10,6 +10,7 @@ on:
       - .github/workflows/database-backup.yml
       - .github/actions/setup-age/**
       - deploy/digitalocean/database-backup.py
+      - deploy/digitalocean/recovery_probe.py
 
 permissions:
   contents: read
@@ -87,11 +88,11 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Restore and compare every table on an isolated MySQL
+      - name: Restore the database and exercise the matching API in isolation
         shell: bash
         run: |
           python3 -B deploy/digitalocean/database-backup.py verify \
-            --output "$QUIZ_BACKUP_WORKDIR/archive" --identity "$QUIZ_BACKUP_WORKDIR/identity" \
+            --output "$QUIZ_BACKUP_WORKDIR/archive" --identity "$QUIZ_BACKUP_WORKDIR/identity" --application \
             > "$QUIZ_BACKUP_WORKDIR/verified.json"
           cat "$QUIZ_BACKUP_WORKDIR/verified.json" >> "$GITHUB_STEP_SUMMARY"
 

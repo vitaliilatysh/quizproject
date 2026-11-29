@@ -26,5 +26,14 @@ image = backup.command(backup.DOCKER + ["inspect", "--format", "{{.Image}}", "qu
 backup.dump_container("quiz-mysql", image)
 '
 python3 -B deploy/digitalocean/database-backup.py verify \
-  --output "$directory/archive" --identity "$directory/identity"
-echo 'Encrypted backup/restore verified, including Unicode, binary data and every application table.'
+  --output "$directory/archive" --identity "$directory/identity" --application > "$directory/verified.json"
+python3 -B - "$directory/verified.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+report = json.loads(Path(sys.argv[1]).read_text())
+if report.get("application", {}).get("attempt_results") != "verified":
+    raise SystemExit("The seeded recovery quiz scenario did not complete.")
+print(json.dumps(report))
+PY
+echo 'Encrypted restore and recovered API verified, including Unicode, binary data and the student flow.'

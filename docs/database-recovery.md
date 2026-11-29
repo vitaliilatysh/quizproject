@@ -5,12 +5,15 @@ snapshot at **02:20 UTC daily**, on relevant changes merged into `master`, or by
 manual dispatch from `master`. It retains encrypted GitHub Actions artifacts for
 **14 days**. Each successful run restores its own snapshot into a fresh, isolated
 MySQL and compares a canonical dump of every schema and row with the source.
+It then starts the API image recorded in that snapshot and exercises a student
+flow against the restored database before removing both containers.
 
 This is a low-cost policy for the single-Droplet learning project: a nominal
 24-hour recovery point, not point-in-time recovery. GitHub schedules can be
 delayed and public-repository schedules may be disabled after 60 days without
-repository activity. Check that both scheduled workflows remain enabled. Full
-application recovery time has not been established by the database-only drill.
+repository activity. Check that both scheduled workflows remain enabled. The
+drill times the isolated database/API check; full infrastructure recovery and
+operator cutover time have not been established.
 
 ## One-time setup
 
@@ -60,8 +63,18 @@ reviewers must approve runs if configured.
   redundant column `CHARACTER SET` when the following explicit collation implies
   that same charset; MySQL may add this syntax when restoring legacy tables.
   Data, types, collations, defaults, comments and routine bodies remain significant.
-  The temporary container and its volumes are removed even after restore errors.
+  The temporary containers and their volumes are removed even after restore errors.
   The Droplet never runs a second MySQL for this drill.
+- After comparison, the matching API joins the database's network namespace,
+  which has no external network, exposed ports or host mounts. The API runs as a
+  non-root user with a read-only filesystem, private tmpfs and logging disabled.
+  New random database/JWT credentials replace runtime secrets. Redis is not
+  exercised: this isolated check uses the supported in-memory rate limiter.
+- The API check covers readiness, catalogue/summary, registration, login, profile,
+  an owned attempt, completion, saved results and logout. Only a generated student
+  is used; its writes stay in the disposable database. For an empty catalogue the
+  report explicitly returns `attempt_results=skipped_empty_catalogue`, while the
+  account checks still run. CI's seeded catalogue must complete the attempt.
 - An encrypted artifact is uploaded before the drill, so a completed snapshot
   survives a failed verification. **A failed workflow's artifact is unverified**
   and must not be treated as a known-good recovery point.
@@ -72,7 +85,7 @@ In a public repository, assume encrypted artifacts and manifests can be read by
 others; protect the identity accordingly. Repository administrators can delete
 artifacts; this is not an immutable archive against account compromise.
 
-The container CI job runs the same capture/encryption/restore pipeline against
+The container CI job runs the same capture/encryption/restore/API pipeline against
 disposable migrated MySQL data, including Unicode and binary probes. PR tests do
 not access the production SSH key, backup identity or database.
 
@@ -102,14 +115,17 @@ umask 077
 gh run download RUN_ID --repo vitaliilatysh/quizproject \
   --name production-db-RUN_ID-ATTEMPT --dir /secure/quiz-restore
 python3 -B deploy/digitalocean/database-backup.py verify \
-  --output /secure/quiz-restore --identity /secure/quizproject-backup.key
+  --output /secure/quiz-restore --identity /secure/quizproject-backup.key --application
 ```
 
 Replace `RUN_ID` and `ATTEMPT` with the selected numbers. The identity must be a
 regular file readable only by its owner (`chmod 600`). `verify` always restores
 into a disposable instance and removes it afterwards. Its successful JSON report
-contains checksum, byte count and database drill duration, never SQL or passwords.
+contains checksum, byte count and overall drill duration, never SQL or passwords.
 Keep the encrypted archive and recovery identity separate when storing evidence.
+The `application` report lists the API checks and their duration. Omit
+`--application` for a database-only check. Application verification needs the
+recorded API image to be available in the local Docker cache or registry.
 
 ## Incident recovery and application acceptance
 
@@ -135,7 +151,8 @@ Keep the encrypted archive and recovery identity separate when storing evidence.
    alone do not preserve JWT/Redis credentials, uploads or Caddy certificates.
 4. Measure actual data loss and full application recovery time. Record evidence
    without personal data. Repeat acceptance after material schema/infrastructure
-   changes; the automated SQL drill does not replace this application check.
+   changes. The automated API check does not exercise Redis, frontend, proxy/TLS,
+   external routing or the operator's production cutover procedure.
 5. For cutover, stop writes and obtain explicit operator approval before changing
    the live DB endpoint. Keep the previous instance until acceptance and rollback
    decisions are complete. An old backup can resurrect revoked sessions:

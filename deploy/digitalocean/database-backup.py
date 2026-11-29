@@ -281,7 +281,7 @@ def wait_ready(name):
             time.sleep(2)
 
 
-def verify(output, identity):
+def verify(output, identity, application=False):
     identity = private(identity)
     metadata = json.loads((output / MANIFEST).read_text())
     validate_metadata(metadata)
@@ -296,10 +296,11 @@ def verify(output, identity):
     created = False
     decryptor = importer = None
     started = time.monotonic()
+    password = secrets.token_hex(32)
     try:
         command(DOCKER + ["run", "--detach", "--name", name, "--network", "none",
                           "--memory", "1g", "--pids-limit", "256", "--env", "MYSQL_ROOT_PASSWORD",
-                          metadata["mysql_image"]], extra={"MYSQL_ROOT_PASSWORD": secrets.token_hex(32)}, timeout=180)
+                          metadata["mysql_image"]], extra={"MYSQL_ROOT_PASSWORD": password}, timeout=180)
         created = True
         wait_ready(name)
         decryptor = subprocess.Popen(AGE + ["-d", "-i", str(identity), "--", str(archive)],
@@ -328,8 +329,14 @@ def verify(output, identity):
                 raise RuntimeError("Restored schema/data differ from the source snapshot.")
         finally:
             stop(restored)
+        application_report = {}
+        if application:
+            # The SSH dump sends only this file; the runner loads the optional probe.
+            from recovery_probe import verify_application
+            application_report["application"] = verify_application(command, DOCKER, name, metadata, password)
         return {"verified": True, "dump_bytes": size, "dump_sha256": checksum.hexdigest(),
                 "canonical_sha256": result,
+                **application_report,
                 "seconds": round(time.monotonic() - started, 2)}
     finally:
         stop(decryptor)
@@ -351,6 +358,7 @@ def main():
     check = commands.add_parser("verify")
     check.add_argument("--output", type=Path, required=True)
     check.add_argument("--identity", type=Path, required=True)
+    check.add_argument("--application", action="store_true", help="Exercise the matching API in the isolated database network.")
     args = parser.parse_args()
     os.umask(0o077)
     try:
@@ -360,8 +368,8 @@ def main():
             source = args.source[1:] if args.source[:1] == ["--"] else args.source
             print(json.dumps(capture(args.output, args.recipient, source)))
         else:
-            print(json.dumps(verify(args.output, args.identity)))
-    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError):
+            print(json.dumps(verify(args.output, args.identity, args.application)))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError, subprocess.SubprocessError):
         print("Database backup operation failed; SQL and credentials were suppressed.", file=sys.stderr)
         return 1
     return 0
