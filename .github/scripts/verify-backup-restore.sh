@@ -6,7 +6,11 @@ directory=$(mktemp -d)
 trap 'rm -rf -- "$directory"' EXIT
 
 docker exec -i quiz-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot tests_db' <<'SQL'
-CREATE TABLE backup_restore_probe (id INT PRIMARY KEY, text_value VARCHAR(100), binary_value BLOB);
+CREATE TABLE backup_restore_probe (
+  id INT PRIMARY KEY,
+  text_value VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  binary_value BLOB
+);
 INSERT INTO backup_restore_probe VALUES (1, 'Відновлення тестів', X'000102FF');
 SQL
 

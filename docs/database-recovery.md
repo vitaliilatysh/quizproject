@@ -56,6 +56,10 @@ reviewers must approve runs if configured.
 - The runner restores using the source's official MySQL 8.4 image digest, a new
   random root credential, no network, no exposed ports and no host mounts. It
   checks the decrypted checksum and compares a complete canonical re-dump.
+  The raw SQL checksum stays byte-exact. Canonical comparison only removes a
+  redundant column `CHARACTER SET` when the following explicit collation implies
+  that same charset; MySQL may add this syntax when restoring legacy tables.
+  Data, types, collations, defaults, comments and routine bodies remain significant.
   The temporary container and its volumes are removed even after restore errors.
   The Droplet never runs a second MySQL for this drill.
 - An encrypted artifact is uploaded before the drill, so a completed snapshot
