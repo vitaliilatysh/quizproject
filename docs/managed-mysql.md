@@ -122,7 +122,8 @@ copied back.
 
 Without MySQL the host runs only the API (768 MB limit), Redis (128 MB), Caddy
 and the web app, so `s-2vcpu-4gb` ($24/month) is oversized. `s-1vcpu-2gb`
-($12/month) fits, and the move pays for the managed database: about $27/month
+($12/month) fits, even with the optional `metrics` profile (Alloy, another
+256 MB) enabled, and the move pays for the managed database: about $27/month
 in total against $24 before. DigitalOcean cannot shrink an 80 GB disk in place,
 so this is a new Droplet behind the same reserved IP. That is also the host
 replacement drill this setup relies on after a failure, done once while the old

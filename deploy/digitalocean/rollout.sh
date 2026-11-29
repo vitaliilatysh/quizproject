@@ -43,6 +43,10 @@ if [[ "$component" == backend ]]; then
     profiles=''
     database_mode=managed
   fi
+  # Exporting COMPOSE_PROFILES below overrides one set in .env, so keep the
+  # operator's optional profiles (for example metrics) alongside ours.
+  extra=$(sed -n "s/^COMPOSE_PROFILES=['\"]\{0,1\}\([A-Za-z0-9_,-]*\)['\"]\{0,1\}$/\1/p" "$root/.env" | tail -n 1)
+  [[ -z "$extra" ]] || profiles=${profiles:+$profiles,}$extra
 fi
 
 # GitHub concurrency is per repository; this lock also serializes backend and

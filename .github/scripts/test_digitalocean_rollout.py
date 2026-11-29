@@ -110,6 +110,16 @@ if release=="2-1" and command==os.environ.get("FAKE_FAIL"): sys.exit(1)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(set(self.profiles()),{""})
 
+    def test_profiles_from_the_environment_file_are_kept_next_to_the_database_choice(self):
+        (self.root/".env").write_text("MYSQL_PASSWORD=test-only-secret\nCOMPOSE_PROFILES=metrics\n")
+        self.assertEqual(self.run_release().returncode,0)
+        self.assertEqual(set(self.profiles()),{"local-database,metrics"})
+        Path(str(self.log)+".profiles").unlink()
+        self.use_managed_database("DATABASE_MODE=managed\nDB_HOST=quiz-db.example.com\nCOMPOSE_PROFILES='metrics'\n")
+        self.release=self.make_release("3-1")
+        self.assertEqual(self.run_release().returncode,0)
+        self.assertEqual(set(self.profiles()),{"metrics"})
+
     def test_managed_mode_without_a_valid_host_is_rejected_before_docker(self):
         for settings in ("DATABASE_MODE=managed\n","DATABASE_MODE=managed\nDB_HOST=bad host;rm\n",
                          "DATABASE_MODE=managed\nDB_HOST='quiz-db.example.com\n"):
