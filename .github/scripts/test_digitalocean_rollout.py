@@ -104,9 +104,15 @@ if release=="2-1" and command==os.environ.get("FAKE_FAIL"): sys.exit(1)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(set(self.profiles()),{""})
         self.assertNotIn("test-only-secret",result.stdout+result.stderr)
+        self.use_managed_database("DATABASE_MODE='managed'\nDB_HOST='quiz-db.example.com'\n")
+        self.release=self.make_release("4-1")
+        result=self.run_release()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(set(self.profiles()),{""})
 
     def test_managed_mode_without_a_valid_host_is_rejected_before_docker(self):
-        for settings in ("DATABASE_MODE=managed\n","DATABASE_MODE=managed\nDB_HOST=bad host;rm\n"):
+        for settings in ("DATABASE_MODE=managed\n","DATABASE_MODE=managed\nDB_HOST=bad host;rm\n",
+                         "DATABASE_MODE=managed\nDB_HOST='quiz-db.example.com\n"):
             with self.subTest(settings=settings):
                 self.use_managed_database(settings)
                 result=self.run_release()

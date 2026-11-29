@@ -35,8 +35,8 @@ profiles=''
 database_mode=local
 if [[ "$component" == backend ]]; then
   profiles=local-database
-  if grep -qx 'DATABASE_MODE=managed' "$root/.env"; then
-    grep -qE '^DB_HOST=[A-Za-z0-9][A-Za-z0-9.-]*$' "$root/.env" || {
+  if grep -qxE "DATABASE_MODE=(managed|'managed'|\"managed\")" "$root/.env"; then
+    grep -qE "^DB_HOST=(['\"]?)[A-Za-z0-9][A-Za-z0-9.-]*\\1$" "$root/.env" || {
       echo 'DATABASE_MODE=managed requires DB_HOST in the backend .env.' >&2
       exit 1
     }

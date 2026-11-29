@@ -76,7 +76,13 @@ dc exec -T mysql sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump --user=
 unset MYSQL_PWD
 ```
 
-Then edit `.env` (it stays mode `600`):
+Keep the on-host settings for a rollback, then edit `.env` (both stay mode `600`):
+
+```bash
+cp -p .env .env.before-managed
+```
+
+Values may be written plain or single-quoted, as `adopt-existing.py` writes them.
 
 ```dotenv
 DATABASE_MODE=managed
@@ -99,9 +105,11 @@ Stop the old database, but keep its volume as a fallback for a week:
 dc stop mysql
 ```
 
-**Going back** (only before new writes matter): remove `DATABASE_MODE=managed`
-from `.env`, `dc start mysql`, then redeploy. Anything written to the managed
-database in the meantime is not copied back.
+**Going back** (only before new writes matter): restore the saved settings
+with `cp -p .env.before-managed .env`, so `DB_HOST`, `DB_PORT` and both MySQL
+passwords match the on-host volume again. Then run `dc start mysql` and
+redeploy. Anything written to the managed database in the meantime is not
+copied back.
 
 ## 4. Check the safety net
 

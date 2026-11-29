@@ -226,13 +226,23 @@ def deployment_lock(base):
         yield
 
 
+def dotenv_value(value):
+    """Decode the quoting that adopt-existing.py and Compose dotenv files use."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        if value[0] == "'":
+            return value[1:-1].replace("\\'", "'")
+        return re.sub(r'\\(["\\])', r"\1", value[1:-1])
+    return value
+
+
 def read_settings(path):
-    """Parse the plain NAME=value lines that prepare-env.py and operators write."""
+    """Parse NAME=value lines written by prepare-env.py, adopt-existing.py or operators."""
     settings = {}
     for line in private(path).read_text().splitlines():
         if line.strip() and not line.lstrip().startswith("#") and "=" in line:
             name, value = line.split("=", 1)
-            settings[name.strip()] = value.strip()
+            settings[name.strip()] = dotenv_value(value)
     return settings
 
 

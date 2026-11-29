@@ -307,6 +307,23 @@ sys.exit(backup.main())
         self.assertTrue(any(args[-3:-1] == ["pull", "--quiet"] for args, _ in calls))
         self.assertEqual(BACKUP.read_settings(backend / ".env")["DB_PORT"], "25060")
 
+    def test_settings_decode_the_quoting_written_by_environment_adoption(self):
+        spec = importlib.util.spec_from_file_location("adopt", ROOT / "deploy/digitalocean/adopt-existing.py")
+        adopt = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(adopt)
+        password = "it's $ecret\\x" + self.sensitive
+        settings = {**self.managed_settings(MYSQL_ROOT_PASSWORD=password)}
+        path = self.root / "adopted.env"
+        BACKUP.write_private(path, adopt.dotenv(settings).encode())
+        parsed = BACKUP.read_settings(path)
+        self.assertEqual(parsed, settings)
+        database = BACKUP.ManagedDatabase(parsed)
+        self.assertEqual(database.environment["MYSQL_ROOT_PASSWORD"], password)
+        self.assertEqual(database.environment["MYSQL_DATABASE"], "quizproject")
+        for raw, value in (('"a \\"b\\" \\\\c"', 'a "b" \\c'), ("plain ", "plain"), ("'", "'"), ("''", "")):
+            with self.subTest(raw=raw):
+                self.assertEqual(BACKUP.dotenv_value(raw), value)
+
     def test_lock_timeout_and_symlinks_are_rejected(self):
         path = self.root / ".deploy.lock"
         with path.open("a") as held:
