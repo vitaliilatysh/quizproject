@@ -118,11 +118,52 @@ copied back.
 - In the DigitalOcean panel, check that the cluster shows daily backups and
   point-in-time recovery.
 
+## 5. Replace the Droplet with a smaller one
+
+Without MySQL the host runs only the API (768 MB limit), Redis (128 MB), Caddy
+and the web app, so `s-2vcpu-4gb` ($24/month) is oversized. `s-1vcpu-2gb`
+($12/month) fits, and the move pays for the managed database: about $27/month
+in total against $24 before. DigitalOcean cannot shrink an 80 GB disk in place,
+so this is a new Droplet behind the same reserved IP. That is also the host
+replacement drill this setup relies on after a failure, done once while the old
+host still exists.
+
+Do it only after step 4 passed, so the database is already off the old host.
+
+1. **Create the Droplet**: Ubuntu LTS, `s-1vcpu-2gb`, **fra1**, the same VPC,
+   monitoring on, with your SSH key. Name it e.g. `quiz-project-prod-2`.
+2. **Prepare it** as in [the deployment guide](digitalocean-deployment.md#prepare-the-existing-server-once):
+   Docker Engine with the Compose plugin, a `deploy` user whose
+   `authorized_keys` holds the same public key as `DO_SSH_KEY`, and
+   `/opt/quizproject` (mode 0700, owned by `deploy`).
+3. **Trusted sources**: add the new Droplet to the database cluster.
+4. **Copy the two server `.env` files** from the old host without letting them
+   pass through anything else (mode 0600 on both ends):
+   `/opt/quizproject/production/backend/.env` and
+   `/opt/quizproject/production/frontend/.env`. In the backend copy, delete
+   `MYSQL_DATA_VOLUME` and `MYSQL_DATA_EXTERNAL` (they name the old host's
+   volume). Do **not** copy `.compose-project`, `current` or `releases/`. The new
+   host starts with fresh release directories:
+
+   ```bash
+   install -d -m 0700 /opt/quizproject/production/{backend,frontend}/releases
+   ```
+5. **Move the traffic** (about 10 minutes of downtime, mostly Caddy obtaining
+   certificates):
+   - Reassign the reserved IP to `quiz-project-prod-2`.
+   - GitHub `production` environment in **both** repositories: replace
+     `DO_KNOWN_HOSTS` with the new host key
+     (`ssh-keyscan -t ed25519 <reserved-ip>`, checked against the key shown in
+     the new Droplet's console).
+   - Run **Deploy to DigitalOcean** for the backend, then for the frontend.
+6. **Verify**: run **Production health** and **Production database backup** by
+   hand, and open `https://quizyourself.org`.
+7. **Retire the old host**: power `quiz-project-prod` off but keep it for a
+   week. Until then, going back means reassigning the reserved IP and the old
+   `DO_KNOWN_HOSTS`. After that, destroy it (and its old MySQL volume with it).
+
 ## Later
 
-- The Droplet can be smaller now (`s-1vcpu-2gb`). DigitalOcean cannot shrink an
-  80 GB disk in place, so this means a new Droplet and moving the reserved IP.
-  That also rehearses host replacement.
 - Adding a standby node to the cluster gives automatic database failover
   within seconds. Standby is not offered on the 1 GB plan, so it needs the
   2 GB plan.
