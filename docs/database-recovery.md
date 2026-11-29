@@ -51,6 +51,8 @@ reviewers must approve runs if configured.
   the runner. No plaintext dump file is created. Only `database.sql.gz.age` and
   `manifest.json` are uploaded. The manifest records creation time, checksums,
   byte count, successful Flyway version and immutable MySQL/API image identities.
+  Capture accepts only a new directory inside system temp or `RUNNER_TEMP`;
+  canonical path checks reject traversal and symlinks escaping those roots.
 - The runner restores using the source's official MySQL 8.4 image digest, a new
   random root credential, no network, no exposed ports and no host mounts. It
   checks the decrypted checksum and compares a complete canonical re-dump.

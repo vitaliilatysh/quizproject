@@ -144,6 +144,41 @@ class BackupTest(unittest.TestCase):
             BACKUP.capture(other, "age1test", self.source)
         self.assertEqual(list(other.iterdir()), [])
 
+    def test_capture_rejects_traversal_prefix_collisions_and_symlink_escapes(self):
+        trusted = self.root / "trusted"
+        trusted.mkdir()
+        outside = self.root / "outside"
+        outside.mkdir()
+        (trusted / "link").symlink_to(outside, target_is_directory=True)
+        rejected = [trusted, trusted / ".." / "escaped", self.root / "trusted-other" / "archive",
+                    trusted / "link" / "archive"]
+        with patch.object(BACKUP.tempfile, "gettempdir", return_value=str(trusted)), \
+                patch.dict(os.environ, {"RUNNER_TEMP": str(trusted)}), \
+                patch.object(BACKUP.subprocess, "Popen") as producer:
+            for destination in rejected:
+                with self.subTest(destination=destination), self.assertRaises(ValueError):
+                    BACKUP.capture(destination, "age1test", self.source)
+            producer.assert_not_called()
+        self.assertFalse((self.root / "escaped").exists())
+        self.assertFalse((self.root / "trusted-other").exists())
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_capture_accepts_both_system_and_runner_temporary_directories(self):
+        system = self.root / "system"
+        runner = self.root / "runner"
+        system.mkdir()
+        runner.mkdir()
+        with patch.object(BACKUP.tempfile, "gettempdir", return_value=str(system)), \
+                patch.dict(os.environ, {"RUNNER_TEMP": str(runner)}):
+            for root in (system, runner):
+                destination = root / "archive"
+                BACKUP.capture(destination, "age1test", self.source)
+                self.assertTrue((destination / "manifest.json").is_file())
+                self.assertEqual(destination.stat().st_mode & 0o777, 0o700)
+        with patch.object(BACKUP.tempfile, "gettempdir", return_value="/"), \
+                patch.dict(os.environ, {"RUNNER_TEMP": "/"}), self.assertRaises(ValueError):
+            BACKUP.capture(self.output, "age1test", self.source)
+
     def test_reviewed_source_crosses_stdin_while_dump_uses_stdout(self):
         script = SOURCE.read_bytes()
         code = f'''

@@ -13,6 +13,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -171,10 +172,21 @@ def stop(process):
                     stream.close()
 
 
+def capture_directory(path):
+    roots = [Path(tempfile.gettempdir()).resolve(strict=True)]
+    if os.environ.get("RUNNER_TEMP"):
+        roots.append(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True))
+    output = path.resolve()
+    if not any(root != Path("/") and output != root and output.is_relative_to(root) for root in roots):
+        raise ValueError("Capture must stay inside a trusted temporary directory.")
+    output.mkdir(mode=0o700)
+    return output
+
+
 def capture(output, recipient, source):
     if not source or not re.fullmatch(r"age1[a-z0-9]+", recipient):
         raise ValueError("A source command and an age recipient are required.")
-    output.mkdir(mode=0o700)
+    output = capture_directory(output)
     archive = output / "database.sql.gz.age"
     producer = encryptor = None
     try:
@@ -289,7 +301,8 @@ def main():
     dump = commands.add_parser("dump")
     dump.add_argument("--root", type=Path, default=Path("/opt/quizproject"))
     capture_parser = commands.add_parser("capture")
-    capture_parser.add_argument("--output", type=Path, required=True)
+    capture_parser.add_argument("--output", type=Path, required=True,
+                                help="New archive directory inside RUNNER_TEMP or system temp.")
     capture_parser.add_argument("--recipient", required=True)
     capture_parser.add_argument("source", nargs=argparse.REMAINDER)
     check = commands.add_parser("verify")
