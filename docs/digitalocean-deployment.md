@@ -198,7 +198,8 @@ activation, alerts and incident cutover. Local Docker volume persistence is not
 a backup.
 
 Droplet resource alerts and the optional Grafana Alloy metrics shipper are
-described in [production metrics](production-metrics.md).
+described in [production metrics](production-metrics.md); the same Alloy ships
+container logs off the Droplet, see [production logs](production-logs.md).
 
 After deployment, verify `/healthz`, `/runtime-config.js`, `/api/v1/quizzes` and
 login/attempt completion over the public HTTPS origin. Inspect failures using

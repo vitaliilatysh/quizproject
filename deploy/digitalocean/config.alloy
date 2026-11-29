@@ -1,7 +1,9 @@
 // Grafana Alloy on the production Droplet. Started only when the backend .env
-// sets COMPOSE_PROFILES=metrics together with the GRAFANA_CLOUD_* variables
-// (docs/production-metrics.md). Credentials come from the environment, never
-// from this file.
+// sets COMPOSE_PROFILES=metrics (or logs) together with the GRAFANA_CLOUD_*
+// variables (docs/production-metrics.md, docs/production-logs.md).
+// Credentials come from the environment, never from this file. A pipeline
+// whose URL is unset stays idle instead of failing, so metrics and logs can be
+// switched on one at a time.
 
 // The backend publishes Micrometer metrics on its management connector, which
 // is reachable only on the compose networks, never through Caddy.
@@ -25,5 +27,78 @@ prometheus.remote_write "grafana_cloud" {
       username = sys.env("GRAFANA_CLOUD_PROM_USER")
       password = sys.env("GRAFANA_CLOUD_API_TOKEN")
     }
+  }
+}
+
+// ---- Logs: every container's json-file log on the Droplet → Grafana Cloud Loki.
+// Reads the files read-only instead of mounting docker.sock (socket access is
+// root on the host). Compose services stamp each line with their project and
+// service through the json-file `labels` option, which is where the labels
+// below come from.
+local.file_match "containers" {
+  path_targets = [{"__path__" = "/var/lib/docker/containers/*/*-json.log"}]
+  sync_period  = "10s"
+}
+
+loki.source.file "containers" {
+  targets    = local.file_match.containers.targets
+  forward_to = [loki.process.containers.receiver]
+}
+
+loki.process "containers" {
+  stage.json {
+    expressions = {
+      output  = "log",
+      stream  = "stream",
+      time    = "time",
+      project = "attrs.\"com.docker.compose.project\"",
+      service = "attrs.\"com.docker.compose.service\"",
+    }
+  }
+
+  stage.timestamp {
+    source = "time"
+    format = "RFC3339Nano"
+  }
+  // The agent's own errors (e.g. a rejected token) would only feed back into
+  // the same failing pipeline; read them with `docker compose logs alloy`.
+  stage.drop {
+    source = "service"
+    value  = "alloy"
+  }
+
+  stage.labels {
+    values = {stream = "", project = "", service = ""}
+  }
+
+  stage.output {
+    source = "output"
+  }
+  // Spring (logstash JSON) and Caddy both log a top-level "level".
+  stage.json {
+    expressions = {level = "level"}
+  }
+
+  stage.labels {
+    values = {level = ""}
+  }
+
+  stage.label_drop {
+    values = ["filename"]
+  }
+  forward_to = [loki.write.grafana_cloud.receiver]
+}
+
+loki.write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_LOKI_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_LOKI_USER")
+      password = sys.env("GRAFANA_CLOUD_API_TOKEN")
+    }
+  }
+  external_labels = {
+    environment = sys.env("DEPLOY_ENV"),
   }
 }

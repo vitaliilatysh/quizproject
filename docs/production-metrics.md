@@ -36,8 +36,8 @@ the API itself is down, which is why they are not left to Grafana.
    metrics** and note the **remote write URL** (ends in `/api/prom/push`) and the
    numeric **username / instance ID**.
 3. Under **Administration → Cloud access policies** create a policy with the
-   `metrics:write` scope (add `logs:write` too if Loki log shipping is enabled
-   in the same Alloy) and create a token for it.
+   `metrics:write` scope (add `logs:write` too: the same Alloy ships logs, see
+   [production logs](production-logs.md)) and create a token for it.
 4. On the Droplet, append to `/opt/quizproject/production/backend/.env`
    (keep the file mode `600`):
 
