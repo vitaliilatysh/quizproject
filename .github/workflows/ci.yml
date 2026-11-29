@@ -36,8 +36,10 @@ jobs:
           bash -n deploy/digitalocean/ship.sh deploy/digitalocean/rollout.sh
           docker compose --env-file deploy/digitalocean/.env.example \
             --file deploy/digitalocean/compose.yaml config --quiet
-          # The same file with the optional metrics shipper switched on.
+          # The same file with the optional metrics/log shipper switched on.
           COMPOSE_PROFILES=metrics docker compose --env-file deploy/digitalocean/.env.example \
+            --file deploy/digitalocean/compose.yaml config --quiet
+          COMPOSE_PROFILES=logs docker compose --env-file deploy/digitalocean/.env.example \
             --file deploy/digitalocean/compose.yaml config --quiet
           # A syntax error here would only surface as a crash-looping container
           # on the Droplet, so parse the Alloy configuration with the same image.
