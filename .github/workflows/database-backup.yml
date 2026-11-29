@@ -70,12 +70,12 @@ jobs:
           fi
           python3 -B deploy/digitalocean/database-backup.py capture \
             --output "$directory/archive" --recipient "$recipient" \
-            --send-script -- \
+            -- \
             ssh -T -p "$DO_SSH_PORT" -i "$directory/key" \
               -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
               -o "UserKnownHostsFile=$directory/known_hosts" \
               -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-              "$DO_SSH_USER@$DO_HOST" 'python3 -B - dump'
+              "$DO_SSH_USER@$DO_HOST" 'python3 -B - dump' < deploy/digitalocean/database-backup.py
 
       # Preserve a completed snapshot even if its subsequent restore drill fails.
       # Only a successful workflow marks the snapshot verified.

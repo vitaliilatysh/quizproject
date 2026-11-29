@@ -1,6 +1,7 @@
 """Protect stream integrity, deployment locking, isolation and credential privacy."""
 import contextlib
 import fcntl
+import hashlib
 import importlib.util
 import io
 import json
@@ -133,8 +134,8 @@ class BackupTest(unittest.TestCase):
                 after = len([c for c in self.calls() if c[:2] == ["docker", "rm"]])
                 self.assertEqual(after - before, 0 if failure == "run" else 1)
 
-    def test_reviewed_script_invalid_headers_and_existing_output_are_handled(self):
-        BACKUP.capture(self.output, "age1test", self.source, send_script=True)
+    def test_invalid_headers_and_existing_output_are_handled(self):
+        self.capture()
         with self.assertRaises(FileExistsError):
             self.capture()
         other = self.root / "bad"
@@ -142,6 +143,25 @@ class BackupTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             BACKUP.capture(other, "age1test", self.source)
         self.assertEqual(list(other.iterdir()), [])
+
+    def test_reviewed_source_crosses_stdin_while_dump_uses_stdout(self):
+        script = SOURCE.read_bytes()
+        code = f'''
+import importlib.util
+import sys
+spec = importlib.util.spec_from_file_location("backup", {str(SOURCE)!r})
+backup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(backup)
+backup.AGE[:] = [sys.executable, {str(TOOLS)!r}, "age"]
+sys.exit(backup.main())
+'''
+        result = subprocess.run([sys.executable, "-B", "-c", code, "capture", "--output", str(self.output),
+                                 "--recipient", "age1test", "--", *self.source], input=script,
+                                env={**os.environ, "FAKE_SOURCE_SHA256": hashlib.sha256(script).hexdigest()},
+                                capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(json.loads(result.stdout)["dump_bytes"], len(self.sql))
+        self.assertTrue(BACKUP.verify(self.output, self.identity)["verified"])
 
     def test_command_rejects_foreign_daemons_and_redacts_failures(self):
         with patch.dict(os.environ, {"DOCKER_HOST": "tcp://foreign:2375", "APP_IMAGE": "wrong"}), \

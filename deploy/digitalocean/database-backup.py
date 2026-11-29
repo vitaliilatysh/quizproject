@@ -171,7 +171,7 @@ def stop(process):
                     stream.close()
 
 
-def capture(output, recipient, source, send_script=False):
+def capture(output, recipient, source):
     if not source or not re.fullmatch(r"age1[a-z0-9]+", recipient):
         raise ValueError("A source command and an age recipient are required.")
     output.mkdir(mode=0o700)
@@ -179,8 +179,9 @@ def capture(output, recipient, source, send_script=False):
     producer = encryptor = None
     try:
         with contextlib.ExitStack() as files:
-            script = files.enter_context(Path(__file__).open("rb")) if send_script else subprocess.DEVNULL
-            producer = subprocess.Popen(source, stdin=script, stdout=subprocess.PIPE,
+            # Forward stdin directly; the trusted workflow supplies the reviewed
+            # script via shell redirection. No CLI-selected source file is read.
+            producer = subprocess.Popen(source, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL, env=environment())
             header = producer.stdout.readline(8193)
             if len(header) > 8192 or not header.endswith(b"\n"):
@@ -290,8 +291,6 @@ def main():
     capture_parser = commands.add_parser("capture")
     capture_parser.add_argument("--output", type=Path, required=True)
     capture_parser.add_argument("--recipient", required=True)
-    capture_parser.add_argument("--send-script", action="store_true",
-                                help="Send this reviewed script to the source command on stdin.")
     capture_parser.add_argument("source", nargs=argparse.REMAINDER)
     check = commands.add_parser("verify")
     check.add_argument("--output", type=Path, required=True)
@@ -303,7 +302,7 @@ def main():
             dump_production(args.root)
         elif args.mode == "capture":
             source = args.source[1:] if args.source[:1] == ["--"] else args.source
-            print(json.dumps(capture(args.output, args.recipient, source, args.send_script)))
+            print(json.dumps(capture(args.output, args.recipient, source)))
         else:
             print(json.dumps(verify(args.output, args.identity)))
     except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError):

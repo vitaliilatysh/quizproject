@@ -1,11 +1,15 @@
 """Process-boundary fakes; container CI exercises real age and MySQL."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import sys
 
 
 def fake_source(_args, fail):
+    expected = os.environ.get("FAKE_SOURCE_SHA256")
+    if expected and hashlib.sha256(sys.stdin.buffer.read()).hexdigest() != expected:
+        return 1
     sys.stdout.buffer.write(Path(os.environ["FAKE_METADATA"]).read_bytes() + b"\n"
                             + Path(os.environ["FAKE_SQL"]).read_bytes())
     return 1 if fail == "source" else 0
