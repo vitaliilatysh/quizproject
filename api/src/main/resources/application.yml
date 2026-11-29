@@ -67,9 +67,14 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+    # Fixed latency buckets instead of Micrometer's percentile histogram. The
+    # default histogram publishes ~70 buckets for every URI/method/status
+    # combination, which alone would use most of a hosted Prometheus free tier
+    # (docs/production-metrics.md). These buckets still answer "how many
+    # requests were slower than X" and give histogram_quantile estimates.
     distribution:
-      percentiles-histogram:
-        http.server.requests: true
+      slo:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s,2500ms,5s
 
 logging:
   structured:

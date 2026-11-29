@@ -34,6 +34,9 @@ target="$DO_SSH_USER@$DO_HOST"
 directory="/opt/quizproject/$environment/$component/releases/$release"
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 files=("$source_dir/compose.yaml" "$source_dir/rollout.sh")
+if [[ "$component" == backend ]]; then
+  files+=("$source_dir/config.alloy")
+fi
 if [[ "$component" == frontend ]]; then
   files+=("$source_dir/Caddyfile" "$source_dir/runtime-config.js")
 fi

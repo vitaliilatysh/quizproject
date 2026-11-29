@@ -289,7 +289,8 @@ Production deploy автоматичний: після успішного Backen
 - Завершення спроби перевіряє власника, snapshot, дедлайн і відповіді;
   блокування захищає від подвійного результату.
 - Структуровані JSON-логи містять `X-Correlation-ID`; Prometheus на management-порту
-  надає HTTP/JVM/Redis та бізнес-метрики.
+  надає HTTP/JVM/Redis та бізнес-метрики; у продакшні їх збирає Grafana Alloy
+  ([docs/production-metrics.md](docs/production-metrics.md)).
 - Flyway-міграції з `api/src/main/resources/db/migration` входять до JAR.
   Для наявної схеми без `flyway_schema_history` потрібні резервна копія,
   звірка схеми та окремий baseline перед першим запуском Flyway.
