@@ -215,6 +215,8 @@ SENTRY_DSN=https://<key>@o<org>.ingest.<region>.sentry.io/<project>
 The next backend deployment (any merge to `master`, or **Deploy DigitalOcean**
 with `workflow_dispatch`) passes it to the API; `SENTRY_ENVIRONMENT` is the
 deployment environment. Remove the line and redeploy to turn it off. Client
-errors (4xx) are not reported, and no request headers, cookies or bodies are
-sent (`sentry.send-default-pii: false`). The web client has its own DSN in the
+errors (4xx) are not reported. With `sentry.send-default-pii: false` no request
+bodies, cookies or credential headers (`Authorization`, `Cookie`,
+`X-Forwarded-For` and the SDK's other sensitive headers) are sent; ordinary
+headers such as `User-Agent` and `Referer` still accompany an event. The web client has its own DSN in the
 frontend `.env`; see the frontend repository's `deploy/digitalocean/README.md`.
