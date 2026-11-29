@@ -14,3 +14,7 @@ out
 /.p2-*
 /p2classes
 /deploy/digitalocean/.env
+
+# Python bytecode
+__pycache__/
+*.py[cod]
