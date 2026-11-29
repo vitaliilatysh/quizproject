@@ -206,7 +206,7 @@ class IncidentTest(unittest.TestCase):
         self.assertIn("push alert skipped", result.stdout)
         self.assertEqual(self.pushes(), [])
         secret = "quiz-" + secrets.token_hex(8)
-        for bad in ("ftp://ntfy.sh/" + secret, "ntfy.sh/" + secret, "https://ntfy.sh/a b", "https://ntfy.sh/" + secret + "?x=1"):
+        for bad in ("https:/ntfy.sh/" + secret, "ntfy.sh/" + secret, "https://ntfy.sh/a b", "https://ntfy.sh/" + secret + "?x=1"):
             result = self.report("test", ALERT_NTFY_URL=bad)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn(secret, result.stdout + result.stderr)
