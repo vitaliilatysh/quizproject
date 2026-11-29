@@ -151,14 +151,21 @@ See [backup setup, retention and recovery](database-recovery.md). The frontend
 repository does not need this identity.
 
 Existing GitHub environment protection remains effective. Retain production
-reviewers where configured. Production is a manual **Deploy to DigitalOcean** dispatch, selecting
-the default branch and `production`. The image tag defaults to `sha-<commit>`;
-an older published tag can be selected for an explicit image rollback.
+reviewers where configured (an automatic run then waits for approval).
 
-Automatic staging is off by default. To enable it, separately prepare the
-`staging` environment and server, then set the **repository** variable
-`DO_STAGING_ENABLED=true`. Do not enable a second full stack on the 4 GB
-production Droplet without checking capacity and assigning distinct ports.
+Production deploys automatically: every successful container delivery from the
+default branch (a push, or the dispatch Dependabot auto-merge starts) triggers
+**Deploy to DigitalOcean** for `production`. The release gate waits up to 25
+minutes for the other required checks of that commit and fails closed. An
+automatic run whose commit is no longer the branch head deploys nothing, so
+out-of-order deliveries can never roll production back; the newer commit's run
+ships it instead.
+
+A manual **Deploy to DigitalOcean** dispatch, selecting the default branch and
+`production`, stays available for redeploys. The image tag defaults to
+`sha-<commit>`; an older published tag can be selected for an explicit image
+rollback. Manual runs skip the branch-head check. The `staging` choice remains
+for a separately prepared staging server; it is never selected automatically.
 
 ## What a deployment does
 

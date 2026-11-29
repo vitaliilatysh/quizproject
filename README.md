@@ -219,7 +219,7 @@ ID відповідей, їх правильність, знімки запит�
 | [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | після перевірок, кожні 15 хвилин, вручну | squash перевірених Dependabot PR |
 | [DigitalOcean preflight](.github/workflows/digitalocean-preflight.yml) | вручну / зміни власних файлів у `master` | перевірка SSH і метаданих сервера |
 | [Prepare existing DigitalOcean deployment](.github/workflows/digitalocean-prepare.yml) | вручну / зміни власних файлів у `master` | підготовка наявного Compose-стека та резервної копії |
-| [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | production вручну; staging за opt-in | перевірка підпису й release gates, SSH rollout за digest |
+| [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `master`; вручну для rollback | перевірка підпису й release gates, SSH rollout за digest |
 | [Production database backup](.github/workflows/database-backup.yml) | щодня о 02:20 UTC, зміни backup у `master`, вручну | зашифрований backup на 14 днів; порівняння таблиць і перевірка API на відновленій базі |
 | [Production health](.github/workflows/production-health.yml) | кожні 15 хвилин, вручну | HTTPS, API, строк сертифіката й актуальність перевіреного backup; один GitHub-інцидент при відмові |
 
@@ -231,7 +231,7 @@ SonarCloud потребує `SONAR_TOKEN`; job пропускається для
 
 Dependabot auto-merge перевіряє всі обов'язкові workflows для поточного SHA,
 конфлікти та `Changes requested`. Після мержа через `GITHUB_TOKEN` він явно запускає
-перевірки й публікацію на `master`; deployment окремо запускається вручну.
+перевірки й публікацію на `master`, після чого deployment запускається автоматично.
 
 ## Контейнер і DigitalOcean
 
@@ -247,18 +247,23 @@ API + MySQL + Redis; Caddy і frontend належать окремому реп�
 Delivery публікує `ghcr.io/vitaliilatysh/quizproject:master` і `sha-<commit>`
 для `linux/amd64` та `linux/arm64`, додає SBOM/provenance і підписує digest через cosign.
 
-Ручний production deploy у GitHub Actions:
+Production deploy автоматичний: після успішного Backend container delivery на `master`
+**Deploy to DigitalOcean** перевіряє cosign-підпис, чекає (до 25 хвилин) на успішні CI
+і SonarQube analysis для того самого коміту та розгортає образ за digest. Якщо будь-яка
+перевірка впала або була пропущена, deploy блокується. Якщо `master` уже пішов далі,
+старіший запуск нічого не розгортає: новіший коміт розгорне себе сам.
 
-1. Дочекайтеся успішних CI, SonarQube analysis та Backend container delivery на `master`.
-2. Відкрийте **Actions → Deploy to DigitalOcean → Run workflow**.
-3. Оберіть `master`, `environment=production`; `image_tag` можна залишити порожнім
-   для `sha-<commit>` вибраної версії.
-4. Якщо оновлюєте обидва компоненти, спочатку розгорніть backend, потім frontend.
+Ручний запуск лишається для повторного deploy або rollback:
+
+1. Відкрийте **Actions → Deploy to DigitalOcean → Run workflow**.
+2. Оберіть `master`, `environment=production`; `image_tag` можна залишити порожнім
+   для `sha-<commit>` вибраної версії або вказати старіший опублікований тег.
+3. Якщо зміна потребує нового API в обох компонентах, спершу змерджіть backend
+   і дочекайтеся його deploy, потім frontend.
 
 У GitHub environment потрібні variable `DO_HOST` та secrets `DO_SSH_KEY`,
 `DO_KNOWN_HOSTS`. Variables `DO_SSH_USER` і `DO_SSH_PORT` необов'язкові:
 типові значення — `deploy` і `22`. Паролі та JWT залишаються на сервері.
-Автоматичний staging вмикається окремо через `DO_STAGING_ENABLED=true`.
 
 Спільний серверний lock координує обидва репозиторії. При невдалому rollout
 скрипт намагається відновити попередній image/configuration; результат rollback
