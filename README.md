@@ -5,7 +5,7 @@ Spring Boot REST API для створення та проходження те�
 предметами, тестами, запитаннями та результатами.
 
 Frontend: [quizproject-web](https://github.com/vitaliilatysh/quizproject-web).
-Публічний застосунок: [https://164.92.163.71/](https://164.92.163.71/).
+Публічний застосунок: [https://quizyourself.org/](https://quizyourself.org/).
 
 ## Поточна архітектура
 
