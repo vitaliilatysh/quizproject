@@ -222,7 +222,7 @@ ID відповідей, їх правильність, знімки запит�
 | [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `master`; вручну для rollback | перевірка підпису й release gates, SSH rollout за digest |
 | [Publish release](.github/workflows/release.yml) | вручну з `master` (`version`, необов'язкові `sha`, `title`, `notes`) | GitHub-реліз із тегом на коміті `master`, лише якщо його release checks успішні й тег ще не існує |
 | [Production database backup](.github/workflows/database-backup.yml) | щодня о 02:20 UTC, зміни backup у `master`, вручну | зашифрований backup на 14 днів; порівняння таблиць і перевірка API на відновленій базі |
-| [Production health](.github/workflows/production-health.yml) | кожні 15 хвилин, вручну | HTTPS, API, строк сертифіката й актуальність перевіреного backup; один GitHub-інцидент при відмові |
+| [Production health](.github/workflows/production-health.yml) | кожні 15 хвилин, вручну | HTTPS, API, строк сертифіката й актуальність перевіреного backup; один GitHub-інцидент при відмові та push через ntfy, якщо задано `ALERT_NTFY_URL` ([налаштування](docs/database-recovery.md#phone-push-alerts-ntfy)) |
 
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
 Гейт покриття залишається в CI. Повний Sonar-аналіз використовує JaCoCo для Java

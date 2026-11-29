@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      test_alert:
+        description: Only send a test push alert (no checks, no issue changes)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,7 +31,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Send a test push alert
+        if: inputs.test_alert
+        env:
+          ALERT_NTFY_URL: ${{ secrets.ALERT_NTFY_URL }}
+        shell: bash
+        run: |
+          [[ -n "$ALERT_NTFY_URL" ]] || { echo "::error::Set the ALERT_NTFY_URL production secret first." >&2; exit 1; }
+          bash .github/scripts/report-incident.sh test
+
       - name: Check HTTPS, API, certificate lifetime and backup freshness
+        if: ${{ !inputs.test_alert }}
         id: check
         env:
           DO_HOST: ${{ vars.DO_HOST }}
@@ -47,9 +62,10 @@ jobs:
           exit 1
 
       - name: Open or resolve the single production incident
-        if: always()
+        if: ${{ always() && !inputs.test_alert }}
         env:
           GH_TOKEN: ${{ github.token }}
+          ALERT_NTFY_URL: ${{ secrets.ALERT_NTFY_URL }}
           CHECK_OUTCOME: ${{ steps.check.outcome }}
         shell: bash
         run: |

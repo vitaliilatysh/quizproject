@@ -141,10 +141,15 @@ class IncidentTest(unittest.TestCase):
         fixture = Path(__file__).with_name("test_backup_tools.py")
         wrapper.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + " " + shlex.quote(str(fixture)) + ' gh "$@"\n')
         wrapper.chmod(0o700)
+        curl = self.root / "curl"
+        curl.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$FAKE_CURL_ARGS"\ncat >> "$FAKE_CURL_BODY"\n'
+                        '[ -z "$FAKE_CURL_FAIL" ] || { echo "curl: (22) $*" >&2; exit 22; }\n')
+        curl.chmod(0o700)
         self.env = {**os.environ, "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
                     "GITHUB_REPOSITORY": REPO, "GITHUB_REPOSITORY_OWNER": "example", "GITHUB_RUN_ID": "42",
                     "RUNNER_TEMP": str(self.root), "FAKE_COMMAND_LOG": str(self.root / "calls"),
-                    "FAKE_ISSUE_BODY": str(self.root / "body")}
+                    "FAKE_ISSUE_BODY": str(self.root / "body"), "FAKE_CURL_ARGS": str(self.root / "curl-args"),
+                    "FAKE_CURL_BODY": str(self.root / "curl-body"), "FAKE_CURL_FAIL": "", "ALERT_NTFY_URL": ""}
 
     def report(self, state, **changes):
         return subprocess.run(["bash", str(ROOT / ".github/scripts/report-incident.sh"), state],
@@ -174,6 +179,55 @@ class IncidentTest(unittest.TestCase):
         self.assertEqual(len(self.calls()), 1)
         self.assertNotEqual(self.report("unknown").returncode, 0)
         self.assertNotEqual(self.report("failure", GITHUB_REPOSITORY="bad/path/injection").returncode, 0)
+
+    def pushes(self):
+        path = self.root / "curl-args"
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_push_alerts_fire_only_on_state_changes(self):
+        topic = "https://ntfy.sh/quiz-" + secrets.token_hex(8)
+        self.assertEqual(self.report("failure", ALERT_NTFY_URL=topic).returncode, 0)
+        args = self.pushes()
+        self.assertIn(topic, args)
+        self.assertIn("Priority: urgent", args)
+        self.assertIn("Click: https://github.com/example/quizproject/actions/runs/42", args)
+        self.assertIn("check failed", (self.root / "curl-body").read_text())
+        (self.root / "curl-args").unlink()
+        # Repeated failures and quiet healthy runs do not push again.
+        self.assertEqual(self.report("failure", ALERT_NTFY_URL=topic, FAKE_OPEN_INCIDENTS="17\n").returncode, 0)
+        self.assertEqual(self.report("healthy", ALERT_NTFY_URL=topic).returncode, 0)
+        self.assertEqual(self.pushes(), [])
+        self.assertEqual(self.report("healthy", ALERT_NTFY_URL=topic, FAKE_OPEN_INCIDENTS="17\n").returncode, 0)
+        self.assertIn("Title: Quiz production recovered", self.pushes())
+
+    def test_push_alert_is_optional_validated_and_never_leaks_the_topic(self):
+        result = self.report("failure")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("push alert skipped", result.stdout)
+        self.assertEqual(self.pushes(), [])
+        secret = "quiz-" + secrets.token_hex(8)
+        for bad in ("http://ntfy.sh/" + secret, "https://ntfy.sh/a b", "https://ntfy.sh/" + secret + "?x=1"):
+            result = self.report("test", ALERT_NTFY_URL=bad)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn(secret, result.stdout + result.stderr)
+        self.assertEqual(self.pushes(), [])
+        topic = "https://ntfy.sh/" + secret
+        result = self.report("failure", ALERT_NTFY_URL=topic, FAKE_CURL_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(secret, result.stdout + result.stderr)
+        self.assertTrue(any(c[1:3] == ["issue", "create"] for c in self.calls()))
+
+    def test_test_alert_pushes_without_touching_issues(self):
+        topic = "https://ntfy.sh/quiz-" + secrets.token_hex(8)
+        self.assertEqual(self.report("test", ALERT_NTFY_URL=topic).returncode, 0)
+        self.assertIn("Title: Quiz production alert test", self.pushes())
+        self.assertFalse((self.root / "calls").exists())
+        health = (ROOT / ".github/workflows/production-health.yml").read_text()
+        self.assertIn("if: ${{ !inputs.test_alert }}", health)
+        self.assertIn("if: ${{ always() && !inputs.test_alert }}", health)
+        for name in ("production-health.yml", "database-backup.yml"):
+            self.assertIn("ALERT_NTFY_URL: ${{ secrets.ALERT_NTFY_URL }}",
+                          (ROOT / ".github/workflows" / name).read_text())
 
     def test_privileged_workflows_are_main_only_and_do_not_upload_credentials(self):
         backup = (ROOT / ".github/workflows/database-backup.yml").read_text()
