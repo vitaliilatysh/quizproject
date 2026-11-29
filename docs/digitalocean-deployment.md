@@ -184,7 +184,7 @@ Compose rollout can briefly interrupt requests; this is not a multi-node setup.
 An image rollback does **not** undo Flyway database migrations. Review schema
 compatibility before rolling back. MySQL data persists in the backend project's
 named volume. The backend's daily encrypted off-host backup retains 14 days of
-artifacts and verifies each restore on a runner after its identity is configured.
+artifacts and verifies each restore plus the matching API on a runner after its identity is configured.
 Its health workflow checks HTTPS, API, certificate lifetime and backup freshness
 every 15 minutes. See the [database recovery procedure](database-recovery.md) for
 activation, alerts and incident cutover. Local Docker volume persistence is not

@@ -289,11 +289,32 @@ sys.exit(backup.main())
             self.assertNotIn(self.sensitive, output.getvalue() + errors.getvalue())
             self.assertNotIn("Traceback", errors.getvalue())
         for args, operation in ((["capture", "--output", "out", "--recipient", "age1test", "--", "producer"], "capture"),
-                                (["verify", "--output", "out", "--identity", str(self.identity)], "verify")):
+                                (["verify", "--output", "out", "--identity", str(self.identity)], "verify"),
+                                (["verify", "--output", "out", "--identity", str(self.identity), "--application"], "verify")):
             with patch.object(sys, "argv", ["backup", *args]), \
                     patch.object(BACKUP, operation, return_value={"ok": True}), \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(BACKUP.main(), 0)
+
+    def test_application_probe_follows_checksum_comparison_and_keeps_database_cleanup(self):
+        self.capture()
+        probe = unittest.mock.Mock(return_value={"verified": True})
+        module = types.SimpleNamespace(verify_application=probe)
+        with patch.dict(sys.modules, {"recovery_probe": module}):
+            report = BACKUP.verify(self.output, self.identity, application=True)
+            self.assertTrue(report["application"]["verified"])
+            self.assertEqual(probe.call_args.args[3]["api_image"], self.metadata["api_image"])
+            self.assertEqual(len(probe.call_args.args[4]), 64)
+            probe.reset_mock()
+            with patch.dict(os.environ, {"FAKE_FAILURE": "redump"}), self.assertRaises(RuntimeError):
+                BACKUP.verify(self.output, self.identity, application=True)
+            probe.assert_not_called()
+            probe.side_effect = RuntimeError(self.sensitive)
+            with self.assertRaises(RuntimeError):
+                BACKUP.verify(self.output, self.identity, application=True)
+        runs = [c for c in self.calls() if c[:2] == ["docker", "run"]]
+        removed = [c for c in self.calls() if c[:2] == ["docker", "rm"]]
+        self.assertEqual(len(runs), len(removed))
 
 
 class CanonicalDumpTest(unittest.TestCase):
