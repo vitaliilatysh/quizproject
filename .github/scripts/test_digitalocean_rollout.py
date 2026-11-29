@@ -36,6 +36,7 @@ from pathlib import Path
 args=sys.argv[1:]
 if os.environ.get("FAKE_REQUIRE_CLEAN_ENV") and any(k in os.environ for k in ("APP_IMAGE","DEPLOY_ENV","DOCKER_HOST","DOCKER_CONTEXT","DOCKER_TLS","DOCKER_TLS_VERIFY","DOCKER_CERT_PATH")): sys.exit(78)
 with open(os.environ["FAKE_LOG"],"a") as handle: handle.write(json.dumps(args)+"\\n")
+with open(os.environ["FAKE_LOG"]+".profiles","a") as handle: handle.write(json.dumps(os.environ.get("COMPOSE_PROFILES"))+"\\n")
 release=Path(args[args.index("--file")+1]).parent.name
 command=args[args.index("--file")+2]
 if release=="2-1" and command==os.environ.get("FAKE_FAIL"): sys.exit(1)
@@ -84,6 +85,50 @@ if release=="2-1" and command==os.environ.get("FAKE_FAIL"): sys.exit(1)
         result = self.run_release()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--host=unix:///var/run/docker.sock", self.calls()[0])
+
+    def profiles(self):
+        path=Path(str(self.log)+".profiles")
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def use_managed_database(self, settings="DATABASE_MODE=managed\nDB_HOST=quiz-db.example.com\n"):
+        (self.root/".env").write_text("MYSQL_PASSWORD=test-only-secret\n"+settings)
+
+    def test_backend_keeps_the_on_host_database_unless_managed_mode_is_selected(self):
+        self.assertEqual(self.run_release().returncode,0)
+        self.assertEqual(set(self.profiles()),{"local-database"})
+        self.log.unlink()
+        Path(str(self.log)+".profiles").unlink()
+        self.use_managed_database()
+        self.release=self.make_release("3-1")
+        result=self.run_release()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(set(self.profiles()),{""})
+        self.assertNotIn("test-only-secret",result.stdout+result.stderr)
+
+    def test_managed_mode_without_a_valid_host_is_rejected_before_docker(self):
+        for settings in ("DATABASE_MODE=managed\n","DATABASE_MODE=managed\nDB_HOST=bad host;rm\n"):
+            with self.subTest(settings=settings):
+                self.use_managed_database(settings)
+                result=self.run_release()
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn("requires DB_HOST",result.stderr)
+                self.assertEqual(self.calls(),[])
+
+    def test_managed_mode_never_rolls_back_to_a_release_that_uses_the_on_host_database(self):
+        previous=self.previous()
+        self.use_managed_database()
+        self.env["FAKE_FAIL"]="up"
+        result=self.run_release()
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn("predates managed MySQL",result.stderr)
+        self.assertEqual(len([c for c in self.calls() if "up" in c]),1)
+        self.assertEqual((self.root/"current").resolve(),previous)
+        self.log.unlink()
+        (previous/"compose.yaml").write_text("services:\n  mysql:\n    profiles: [local-database]\n")
+        self.assertNotEqual(self.run_release().returncode,0)
+        up=[c for c in self.calls() if "up" in c]
+        self.assertEqual(len(up),2)
+        self.assertIn(str(previous/"compose.yaml"),up[1])
 
     def test_host_lock_prevents_a_second_repository_from_mutating_the_stack(self):
         with (self.base / "production/.deploy.lock").open("w") as lock:
