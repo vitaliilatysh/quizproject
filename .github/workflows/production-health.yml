@@ -30,11 +30,16 @@ jobs:
         id: check
         env:
           DO_HOST: ${{ vars.DO_HOST }}
+          # Once a domain is enabled the IP only redirects, so check the public origin.
+          DO_PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          public_host="${DO_PUBLIC_ORIGIN#https://}"
+          public_host="${public_host%/}"
+          [[ -n "$DO_PUBLIC_ORIGIN" && "$DO_PUBLIC_ORIGIN" == https://* ]] || public_host="$DO_HOST"
           for attempt in {1..3}; do
-            if python3 -B deploy/digitalocean/monitor.py --host "$DO_HOST" --repo "$GITHUB_REPOSITORY"; then
+            if python3 -B deploy/digitalocean/monitor.py --host "$public_host" --repo "$GITHUB_REPOSITORY"; then
               exit 0
             fi
             [[ "$attempt" == 3 ]] || sleep 3
