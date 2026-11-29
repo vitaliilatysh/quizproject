@@ -45,7 +45,9 @@ a tiny fraction of that.
    GRAFANA_CLOUD_API_TOKEN=glc_...
    ```
 
-   `COMPOSE_PROFILES=logs` alone also starts Alloy; metrics then stay idle.
+   Either profile starts the same Alloy, and each pipeline runs whenever its
+   URL is set: what switches logs on or off is `GRAFANA_CLOUD_LOKI_URL`, the
+   profile only decides whether Alloy runs at all.
 5. Run **Deploy to DigitalOcean** for the backend (workflow_dispatch,
    production), or wait for the next merge. Redeploy the frontend once as well,
    so its containers are recreated with the new log labels.
@@ -70,5 +72,6 @@ minutes.
 
 ## Switching it off
 
-Remove `logs` from `COMPOSE_PROFILES` (or the Loki lines) and redeploy. With no
-`GRAFANA_CLOUD_LOKI_URL` the log pipeline stays idle.
+Remove `GRAFANA_CLOUD_LOKI_URL` (and the Loki user) from the backend `.env` and
+redeploy; with no URL the log pipeline stays idle. Removing only `logs` from
+`COMPOSE_PROFILES` is not enough while `metrics` keeps Alloy running.
