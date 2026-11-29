@@ -117,10 +117,26 @@ In the `production` GitHub environment in **both** repositories, set:
 | Type | Name | Value |
 | --- | --- | --- |
 | Variable | `DO_HOST` | `164.92.163.71` |
+| Variable | `DO_PUBLIC_ORIGIN` | `https://quizyourself.org` once the domain is enabled (backend only; optional) |
 | Variable | `DO_SSH_USER` | `deploy` (default) |
 | Variable | `DO_SSH_PORT` | `22` (default) |
 | Secret | `DO_SSH_KEY` | Private key whose public key is authorized for `deploy` |
 | Secret | `DO_KNOWN_HOSTS` | Verified OpenSSH known-hosts entry for the Droplet |
+
+`DO_HOST` stays the Droplet IP even after a domain is enabled: SSH, deploys and
+backups connect to it directly. `DO_PUBLIC_ORIGIN` is what **Production health**
+checks and what **Prepare DigitalOcean** writes as `PUBLIC_ORIGIN`; without it
+both fall back to the IP.
+
+## Custom domain
+
+The domain switch is run from the frontend repository; see its
+[DigitalOcean README](https://github.com/vitaliilatysh/quizproject-web/blob/main/deploy/digitalocean/README.md#serving-the-site-on-a-domain).
+In short: point `A` records for `@` and `www` at `DO_HOST`, run **Configure
+DigitalOcean HTTPS** with `domain=<domain>` (`inspect`, then `enable`), and then set
+`DO_PUBLIC_ORIGIN=https://<domain>` here. The workflow sets this backend's
+`PUBLIC_ORIGIN`, and therefore `CORS_ALLOWED_ORIGINS`, to the domain; no image
+rebuild is needed.
 
 Verify the server host-key fingerprint through the DigitalOcean console or an
 existing trusted SSH session before saving the known-hosts entry. The workflow
