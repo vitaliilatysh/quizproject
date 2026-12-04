@@ -3,6 +3,7 @@ set -euo pipefail
 [[ "${CI:-}" == true && "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]]
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 temporary=$(mktemp -d)
+export COMPOSE_PROFILES=local-database
 export DEPLOY_ENV="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}"
 project="quizproject-$DEPLOY_ENV-backend"
 compose() {
