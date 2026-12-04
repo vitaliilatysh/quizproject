@@ -1,0 +1,29 @@
+// Grafana Alloy on the production Droplet. Started only when the backend .env
+// sets COMPOSE_PROFILES=metrics together with the GRAFANA_CLOUD_* variables
+// (docs/production-metrics.md). Credentials come from the environment, never
+// from this file.
+
+// The backend publishes Micrometer metrics on its management connector, which
+// is reachable only on the compose networks, never through Caddy.
+prometheus.scrape "api" {
+  targets = [{
+    __address__ = "api:9081",
+    environment = sys.env("DEPLOY_ENV"),
+  }]
+  job_name        = "quizproject-api"
+  metrics_path    = "/actuator/prometheus"
+  scrape_interval = "60s"
+  scrape_timeout  = "10s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROM_USER")
+      password = sys.env("GRAFANA_CLOUD_API_TOKEN")
+    }
+  }
+}
