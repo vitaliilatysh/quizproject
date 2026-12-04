@@ -50,16 +50,6 @@ public class ApiExceptionHandler {
         return response(HttpStatus.BAD_REQUEST, exception.getMessage(), request.getRequestURI());
     }
 
-    @ExceptionHandler(ConstraintViolationException.class)
-    ResponseEntity<ApiError> invalidRequest(ConstraintViolationException exception, HttpServletRequest request) {
-        return response(HttpStatus.BAD_REQUEST, REQUEST_VALIDATION_FAILED, request.getRequestURI());
-    }
-
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    ResponseEntity<ApiError> invalidBody(MethodArgumentNotValidException exception, HttpServletRequest request) {
-        return response(HttpStatus.BAD_REQUEST, REQUEST_VALIDATION_FAILED, request.getRequestURI());
-    }
-
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<ApiError> authenticationFailed(AuthenticationException exception, HttpServletRequest request) {
         return response(HttpStatus.UNAUTHORIZED, "Invalid username or password", request.getRequestURI());
@@ -72,17 +62,21 @@ public class ApiExceptionHandler {
     }
 
     /**
-     * The request-shape failures Spring raises before a controller is reached.
+     * Validation and the request-shape failures Spring raises before a controller is reached.
      *
-     * <p>They are listed rather than left to Spring's own resolver because the
+     * <p>The latter are listed rather than left to Spring's own resolver because the
      * catch-all below outranks it: an {@code @ExceptionHandler} for
      * {@code Exception} matches these too, and without these they would come
      * back 500. Each is a client mistake, and each is reachable — there is a
      * test per row, which is also what keeps this list from growing entries
      * nothing can trigger.
      */
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
-    ResponseEntity<ApiError> malformedRequest(Exception exception, HttpServletRequest request) {
+    @ExceptionHandler({
+            ConstraintViolationException.class,
+            MethodArgumentNotValidException.class,
+            HttpMessageNotReadableException.class,
+            MethodArgumentTypeMismatchException.class})
+    ResponseEntity<ApiError> invalidRequest(Exception exception, HttpServletRequest request) {
         return response(HttpStatus.BAD_REQUEST, REQUEST_VALIDATION_FAILED, request.getRequestURI());
     }
 

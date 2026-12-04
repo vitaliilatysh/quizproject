@@ -111,10 +111,7 @@ abstract class ApiContractTestBase {
         return mockMvc.perform(post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"%s\",\"password\":\"%s\"}".formatted(username, password))
-                .with(request -> {
-                    request.setRemoteAddr(remoteAddress);
-                    return request;
-                }));
+                .with(from(remoteAddress)));
     }
 
     protected static String bearer(String token) {
@@ -132,10 +129,7 @@ abstract class ApiContractTestBase {
     // rate-limit bucket per IP, and draining the default one fails whichever
     // test happens to run afterwards.
     protected MockHttpServletRequestBuilder catalogue(String remoteAddress) {
-        return get("/api/v1/quizzes").with(request -> {
-            request.setRemoteAddr(remoteAddress);
-            return request;
-        });
+        return get("/api/v1/quizzes").with(from(remoteAddress));
     }
 
     protected String storedPassword(String login) {
