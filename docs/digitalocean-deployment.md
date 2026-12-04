@@ -154,7 +154,7 @@ Existing GitHub environment protection remains effective. Retain production
 reviewers where configured (an automatic run then waits for approval).
 
 Production deploys automatically: every successful container delivery from the
-default branch (a push, or the dispatch Dependabot auto-merge starts) triggers
+default branch (a push, including a Dependabot auto-merge) triggers
 **Deploy to DigitalOcean** for `production`. The release gate waits up to 25
 minutes for the other required checks of that commit and fails closed. An
 automatic run whose commit is no longer the branch head deploys nothing, so
