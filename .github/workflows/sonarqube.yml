@@ -29,10 +29,10 @@ jobs:
     # Skipping the whole job rather than muting the failing step: this workflow
     # exists to run SonarCloud analysis, and without a token there is no
     # analysis to run. The coverage gate is not lost with it — ci.yml runs
-    # `:api:check`, which depends on :api:jacocoTestCoverageVerification, on
+    # `check`, which depends on jacocoTestCoverageVerification, on
     # every pull request including these. Keeping the job alive just to run
     # tests again would duplicate that, which is the same waste removed from
-    # this file when :api:integrationTest was dropped.
+    # this file when integrationTest was dropped.
     #
     # The alternative is storing SONAR_TOKEN as a Dependabot secret, which
     # hands the token to bot-triggered runs in order to analyze dependency
@@ -50,21 +50,21 @@ jobs:
 
       # See ci.yml: the committed lockfiles are enforced by the build itself.
       # Never regenerate them here.
-      # Deliberately does NOT run :api:integrationTest. Sonar reads coverage
+      # Deliberately does NOT run integrationTest. Sonar reads coverage
       # from build/reports/jacoco/test/jacocoTestReport.xml, and
-      # jacocoTestReport depends only on :api:test — the integrationTest task
+      # jacocoTestReport depends only on test — the integrationTest task
       # writes separate execution data that never reaches the report. Running
       # it here spun up a second MySQL + Redis Testcontainers stack per pull
       # request for no analysis benefit; ci.yml still runs it.
       - name: Test and collect coverage
-        run: ./gradlew clean :api:test :api:jacocoTestReport --no-daemon
+        run: ./gradlew clean test jacocoTestReport --no-daemon
 
       - name: Upload coverage diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-report
-          path: api/build/reports/jacoco/test
+          path: build/reports/jacoco/test
 
       - name: Report uncovered lines
         run: |
@@ -108,4 +108,4 @@ jobs:
       - name: Verify coverage and analyze
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: ./gradlew :api:jacocoTestCoverageVerification sonar --no-daemon
+        run: ./gradlew jacocoTestCoverageVerification sonar --no-daemon

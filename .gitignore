@@ -7,7 +7,6 @@ out
 /.gradle-user-home
 /.gradle-user
 /build
-/api/build
 /.m2
 /target
 /.gradle-p2

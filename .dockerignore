@@ -8,5 +8,5 @@
 out
 target
 
-# The container image only packages the Spring Boot API module.
+# The container image only packages the Spring Boot application.
 deploy

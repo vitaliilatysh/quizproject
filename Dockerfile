@@ -6,17 +6,16 @@ WORKDIR /workspace
 
 COPY gradlew gradlew.bat settings.gradle build.gradle gradle.lockfile ./
 COPY gradle ./gradle
-COPY api/build.gradle api/gradle.lockfile ./api/
 
 # Keep dependency resolution in a separate layer for faster rebuilds.
 RUN sed -i 's/\r$//' gradlew \
     && chmod +x gradlew \
-    && ./gradlew :api:dependencies --no-daemon
+    && ./gradlew dependencies --no-daemon
 
-COPY api/src ./api/src
+COPY src ./src
 
-RUN ./gradlew :api:bootJar --no-daemon \
-    && find api/build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' \
+RUN ./gradlew bootJar --no-daemon \
+    && find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' \
         -exec cp '{}' /workspace/quiz-api.jar ';' \
     && test -f /workspace/quiz-api.jar
 
