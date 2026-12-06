@@ -104,6 +104,33 @@ closes the incident. Enable GitHub notifications for assigned issues and failed
 Actions runs to receive these alerts; this is not an independent external uptime
 service, and a disabled or unavailable GitHub scheduler cannot alert about itself.
 
+### Phone push alerts (ntfy)
+
+When the `production` environment has an `ALERT_NTFY_URL` secret, the same state
+changes also send a phone push through [ntfy](https://ntfy.sh): an **urgent**
+push when an incident opens, a normal one when it closes. Repeated failures of an
+open incident and healthy runs without an incident stay silent. Without the secret
+the workflows behave exactly as before.
+
+1. Install the ntfy app (Android or iOS) and subscribe to a long random topic,
+   e.g. the output of `echo "quiz-$(openssl rand -hex 12)"`. The topic name is the
+   only credential on the public server, so keep it secret.
+2. Add `ALERT_NTFY_URL=https://ntfy.sh/<topic>` as a secret of the `production`
+   environment (Settings → Environments → production).
+3. Run **Production health → Run workflow** with **test_alert** ticked. It only
+   sends a test push; it does not check production or touch issues.
+
+To be woken at night, allow the ntfy app to override Do Not Disturb for urgent
+(priority 5) notifications in the phone's settings.
+
+### Independent uptime check
+
+GitHub schedules can be delayed or paused, so pair this with an external monitor
+that does not depend on GitHub, for example a free UptimeRobot HTTP(S) monitor on
+`https://quizyourself.org/healthz` (5-minute interval, keyword `ok`) with push
+alerts in its mobile app. It covers outages only; certificate lifetime, API
+content and backup freshness remain the job of **Production health**.
+
 ## Download and verify a recovery point
 
 Choose a **successful** production backup run in Actions and record its run ID
