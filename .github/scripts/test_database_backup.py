@@ -227,6 +227,7 @@ sys.exit(backup.main())
                 BACKUP.dump_production(self.root)
                 dump.assert_called_once_with("1" * 64, self.metadata["api_image"])
                 self.assertIn("quizproject" if adopted else "quizproject-production-backend", commands.call_args_list[0].args[0])
+                self.assertEqual(commands.call_args_list[0].kwargs["extra"], {"COMPOSE_PROFILES": "local-database"})
         self.assertEqual((backend / ".env").read_text(), self.sensitive)
         (backend / ".env").chmod(0o644)
         with self.assertRaises(ValueError): BACKUP.dump_production(self.root)
@@ -234,6 +235,94 @@ sys.exit(backup.main())
         (backend / "current").unlink()
         (backend / "current").symlink_to(self.root)
         with self.assertRaises(ValueError): BACKUP.dump_production(self.root)
+
+    def managed_settings(self, **overrides):
+        settings = {"DATABASE_MODE": "managed", "DB_HOST": "quiz-db.example.com", "DB_PORT": "25060",
+                    "MYSQL_ADMIN_USER": "doadmin", "MYSQL_ROOT_PASSWORD": self.sensitive,
+                    "MYSQL_DATABASE": "quizproject", "MYSQL_IMAGE": self.metadata["mysql_image"]}
+        settings.update(overrides)
+        return settings
+
+    def test_managed_database_runs_pinned_client_tools_without_credentials_in_arguments(self):
+        database = BACKUP.ManagedDatabase(self.managed_settings())
+        query = BACKUP.mysql_args(database, "SELECT 1")
+        dump = BACKUP.dump_args(database)
+        self.assertEqual(query[query.index("run"):query.index("run") + 3], ["run", "--rm", "-i"])
+        self.assertNotIn("-i", dump)
+        for args in (query, dump):
+            self.assertIn(self.metadata["mysql_image"], args)
+            self.assertNotIn(self.sensitive, json.dumps(args))
+            self.assertIn('--ssl-mode="$QUIZ_DB_SSL_MODE"', " ".join(args))
+        self.assertEqual(database.environment["QUIZ_DB_SSL_MODE"], "REQUIRED")
+        self.assertEqual(database.environment["MYSQL_ROOT_PASSWORD"], self.sensitive)
+        defaults = BACKUP.ManagedDatabase({"DB_HOST": "db.internal", "MYSQL_ROOT_PASSWORD": "x",
+                                           "MYSQL_IMAGE": self.metadata["mysql_image"]})
+        self.assertEqual((defaults.environment["QUIZ_DB_PORT"], defaults.environment["QUIZ_DB_USER"],
+                          defaults.environment["MYSQL_DATABASE"]), ("25060", "doadmin", "quizproject"))
+        for name, value in (("DB_HOST", ""), ("DB_HOST", "db;rm -rf"), ("DB_PORT", "70000"),
+                            ("DB_PORT", "0"), ("DB_PORT", "x"), ("MYSQL_ADMIN_USER", "a b"),
+                            ("MYSQL_DATABASE", "db;x"), ("MYSQL_ROOT_PASSWORD", ""),
+                            ("MYSQL_IMAGE", "mysql:8.4")):
+            with self.subTest(name=name, value=value), self.assertRaises(ValueError):
+                BACKUP.ManagedDatabase(self.managed_settings(**{name: value}))
+
+    def test_managed_dump_passes_credentials_only_through_the_environment(self):
+        database = BACKUP.ManagedDatabase(self.managed_settings())
+        output, extras = io.BytesIO(), []
+        def source(args, **kwargs):
+            extras.append(kwargs.get("extra"))
+            self.assertNotIn(self.sensitive, json.dumps(args))
+            if "stdout" in kwargs: kwargs["stdout"].write(self.sql); return None
+            return b"quizproject\n0\n7\n8.4.11\n"
+        with patch.object(BACKUP, "command", side_effect=source), \
+                patch.object(BACKUP.sys, "stdout", types.SimpleNamespace(buffer=output)):
+            BACKUP.dump_container(database, self.metadata["api_image"])
+        header = json.loads(output.getvalue().split(b"\n", 1)[0])
+        self.assertEqual(header["mysql_image"], self.metadata["mysql_image"])
+        self.assertEqual(header["mysql_version"], "8.4.11")
+        self.assertEqual(extras, [database.environment, database.environment])
+
+    def test_managed_production_dump_reads_private_settings_and_skips_the_local_database(self):
+        backend = self.root / "production/backend"
+        release = backend / "releases/1-1"
+        release.mkdir(parents=True)
+        (backend / "current").symlink_to(release)
+        text = "".join(f"{key}={value}\n" for key, value in self.managed_settings().items())
+        BACKUP.write_private(backend / ".env", ("# comment\n\n" + text).encode())
+        BACKUP.write_private(release / "image.env", b"APP_IMAGE=pinned")
+        calls = []
+        def inspect(args, **kwargs):
+            calls.append((args, kwargs))
+            if args[-1] == "api": return b"2" * 64
+            return self.metadata["api_image"].encode()
+        with patch.object(BACKUP, "command", side_effect=inspect), \
+                patch.object(BACKUP, "dump_container") as dump:
+            BACKUP.dump_production(self.root)
+        target = dump.call_args.args[0]
+        self.assertIsInstance(target, BACKUP.ManagedDatabase)
+        self.assertEqual(target.environment["QUIZ_DB_HOST"], "quiz-db.example.com")
+        services = [args[-1] for args, _ in calls if "ps" in args]
+        self.assertEqual(services, ["api"])
+        self.assertEqual(calls[0][1]["extra"], {"COMPOSE_PROFILES": ""})
+        self.assertTrue(any(args[-3:-1] == ["pull", "--quiet"] for args, _ in calls))
+        self.assertEqual(BACKUP.read_settings(backend / ".env")["DB_PORT"], "25060")
+
+    def test_settings_decode_the_quoting_written_by_environment_adoption(self):
+        spec = importlib.util.spec_from_file_location("adopt", ROOT / "deploy/digitalocean/adopt-existing.py")
+        adopt = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(adopt)
+        password = "it's $ecret\\x" + self.sensitive
+        settings = {**self.managed_settings(MYSQL_ROOT_PASSWORD=password)}
+        path = self.root / "adopted.env"
+        BACKUP.write_private(path, adopt.dotenv(settings).encode())
+        parsed = BACKUP.read_settings(path)
+        self.assertEqual(parsed, settings)
+        database = BACKUP.ManagedDatabase(parsed)
+        self.assertEqual(database.environment["MYSQL_ROOT_PASSWORD"], password)
+        self.assertEqual(database.environment["MYSQL_DATABASE"], "quizproject")
+        for raw, value in (('"a \\"b\\" \\\\c"', 'a "b" \\c'), ("plain ", "plain"), ("'", "'"), ("''", "")):
+            with self.subTest(raw=raw):
+                self.assertEqual(BACKUP.dotenv_value(raw), value)
 
     def test_lock_timeout_and_symlinks_are_rejected(self):
         path = self.root / ".deploy.lock"

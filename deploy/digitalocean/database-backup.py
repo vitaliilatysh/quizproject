@@ -27,6 +27,9 @@ DUMP_FLAGS = ("--single-transaction --quick --no-tablespaces --set-gtid-purged=O
 CLEAN = {"APP_IMAGE", "DEPLOY_ENV", "PUBLIC_ORIGIN", "MYSQL_IMAGE", "MYSQL_DATABASE", "MYSQL_USER",
          "MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD", "REDIS_IMAGE", "REDIS_PASSWORD", "DOCKER_HOST",
          "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}
+# Settings a managed-database Droplet keeps in its private backend .env.
+MANAGED_SETTINGS = ("DB_HOST", "DB_PORT", "MYSQL_ADMIN_USER", "MYSQL_ROOT_PASSWORD", "MYSQL_DATABASE",
+                    "MYSQL_IMAGE")
 REDUNDANT_CHARSET = re.compile(
     rb"^(?P<prefix>  `\w+` (?:(?:var)?char\([0-9]+\)|(?:tiny|medium|long)?text) )"
     rb"CHARACTER SET (?P<charset>[a-z0-9]+) (?P<collation>COLLATE (?P=charset)_[a-z0-9_]+)(?=[ ,\r\n])")
@@ -106,20 +109,63 @@ def stream_checksum(stream):
     return checksum.hexdigest()
 
 
-def mysql_args(container, sql=None, *, source_database=False):
-    script = 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql --user=root --batch --skip-column-names '
-    script += '--protocol=TCP --host=127.0.0.1 '
+# Connection options default to the database inside the same container; a
+# managed database is reached from a throwaway client container instead.
+CONNECTION = ('export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec {program} --user="${{QUIZ_DB_USER:-root}}" '
+              '--protocol=TCP --host="${{QUIZ_DB_HOST:-127.0.0.1}}" --port="${{QUIZ_DB_PORT:-3306}}" '
+              '${{QUIZ_DB_SSL_MODE:+--ssl-mode="$QUIZ_DB_SSL_MODE"}} ')
+
+
+class ManagedDatabase:
+    """Run the MySQL client tools against a managed server from a pinned image."""
+
+    def __init__(self, settings):
+        values = {name: settings.get(name, "") for name in MANAGED_SETTINGS}
+        values["DB_PORT"] = values["DB_PORT"] or "25060"
+        values["MYSQL_ADMIN_USER"] = values["MYSQL_ADMIN_USER"] or "doadmin"
+        values["MYSQL_DATABASE"] = values["MYSQL_DATABASE"] or "quizproject"
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", values["DB_HOST"], re.ASCII)
+                or not re.fullmatch(r"[0-9]{1,5}", values["DB_PORT"]) or not 0 < int(values["DB_PORT"]) < 65536
+                or not re.fullmatch(r"\w{1,32}", values["MYSQL_ADMIN_USER"], re.ASCII)
+                or not re.fullmatch(r"\w{1,64}", values["MYSQL_DATABASE"], re.ASCII)
+                or not values["MYSQL_ROOT_PASSWORD"]):
+            raise ValueError("Managed MySQL needs DB_HOST, DB_PORT, an admin user and its password.")
+        if not MYSQL_IMAGE.fullmatch(values["MYSQL_IMAGE"]):
+            raise ValueError("Managed MySQL backups need MYSQL_IMAGE pinned to an official digest.")
+        self.image = values["MYSQL_IMAGE"]
+        self.environment = {"MYSQL_ROOT_PASSWORD": values["MYSQL_ROOT_PASSWORD"],
+                            "MYSQL_DATABASE": values["MYSQL_DATABASE"],
+                            "QUIZ_DB_HOST": values["DB_HOST"], "QUIZ_DB_PORT": values["DB_PORT"],
+                            "QUIZ_DB_USER": values["MYSQL_ADMIN_USER"], "QUIZ_DB_SSL_MODE": "REQUIRED"}
+
+    def prefix(self, interactive):
+        names = [item for name in sorted(self.environment) for item in ("--env", name)]
+        return DOCKER + ["run", "--rm", *(["-i"] if interactive else []), *names, self.image]
+
+
+def target_prefix(target, interactive):
+    if isinstance(target, ManagedDatabase):
+        return target.prefix(interactive)
+    return DOCKER + ["exec", *(["-i"] if interactive else []), target]
+
+
+def target_environment(target):
+    return target.environment if isinstance(target, ManagedDatabase) else None
+
+
+def mysql_args(target, sql=None, *, source_database=False):
+    script = CONNECTION.format(program="mysql") + "--batch --skip-column-names "
     if source_database:
         script += '--database="$MYSQL_DATABASE" '
     if sql is not None:
         script += '--execute="$1"'
-    return DOCKER + ["exec", "-i", container, "sh", "-ec", script, "backup", *([sql] if sql else [])]
+    return target_prefix(target, True) + ["sh", "-ec", script, "backup", *([sql] if sql else [])]
 
 
-def dump_args(container, database=None):
-    script = ('export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqldump ' + DUMP_FLAGS
+def dump_args(target, database=None):
+    script = (CONNECTION.format(program="mysqldump") + DUMP_FLAGS
               + ' --databases "${1:-$MYSQL_DATABASE}"')
-    return DOCKER + ["exec", container, "sh", "-ec", script, "backup", *([database] if database else [])]
+    return target_prefix(target, False) + ["sh", "-ec", script, "backup", *([database] if database else [])]
 
 
 def validate_metadata(data):
@@ -138,23 +184,28 @@ def validate_metadata(data):
         raise ValueError("Expected a successful Flyway version.")
 
 
-def dump_container(container, api_image):
+def container_image(container):
+    image_id = command(DOCKER + ["inspect", "--format", "{{.Image}}", container]).decode().strip()
+    digests = json.loads(command(DOCKER + ["image", "inspect", "--format", "{{json .RepoDigests}}", image_id]))
+    return next((item for item in digests or [] if MYSQL_IMAGE.fullmatch(item)), "")
+
+
+def dump_container(target, api_image):
+    extra = target_environment(target)
     sql = ("SELECT DATABASE(); SELECT COUNT(*) FROM information_schema.tables "
            "WHERE table_schema=DATABASE() AND table_type='BASE TABLE' AND engine<>'InnoDB'; "
            "SELECT version FROM flyway_schema_history WHERE success=1 ORDER BY installed_rank DESC LIMIT 1; "
            "SELECT VERSION();")
-    rows = command(mysql_args(container, sql, source_database=True)).decode().splitlines()
+    rows = command(mysql_args(target, sql, source_database=True), extra=extra).decode().splitlines()
     if len(rows) != 4 or rows[1] != "0":
         raise ValueError("All backed-up tables must be transactional.")
-    image_id = command(DOCKER + ["inspect", "--format", "{{.Image}}", container]).decode().strip()
-    digests = json.loads(command(DOCKER + ["image", "inspect", "--format", "{{json .RepoDigests}}", image_id]))
-    image = next((item for item in digests or [] if MYSQL_IMAGE.fullmatch(item)), "")
+    image = target.image if isinstance(target, ManagedDatabase) else container_image(target)
     metadata = {"format": 1, "database": rows[0], "mysql_image": image, "api_image": api_image,
                 "flyway_version": rows[2], "mysql_version": rows[3]}
     validate_metadata(metadata)
     sys.stdout.buffer.write(json.dumps(metadata).encode() + b"\n")
     sys.stdout.buffer.flush()
-    command(dump_args(container), stdout=sys.stdout.buffer, timeout=600)
+    command(dump_args(target), stdout=sys.stdout.buffer, extra=extra, timeout=600)
 
 
 @contextlib.contextmanager
@@ -175,6 +226,26 @@ def deployment_lock(base):
         yield
 
 
+def dotenv_value(value):
+    """Decode the quoting that adopt-existing.py and Compose dotenv files use."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        if value[0] == "'":
+            return value[1:-1].replace("\\'", "'")
+        return re.sub(r'\\(["\\])', r"\1", value[1:-1])
+    return value
+
+
+def read_settings(path):
+    """Parse NAME=value lines written by prepare-env.py, adopt-existing.py or operators."""
+    settings = {}
+    for line in private(path).read_text().splitlines():
+        if line.strip() and not line.lstrip().startswith("#") and "=" in line:
+            name, value = line.split("=", 1)
+            settings[name.strip()] = dotenv_value(value)
+    return settings
+
+
 def dump_production(root):
     base = root.resolve(strict=True) / "production"
     backend = base / "backend"
@@ -183,8 +254,10 @@ def dump_production(root):
         release = current.resolve(strict=True)
         if not current.is_symlink() or release.parent != (backend / "releases").resolve(strict=True):
             raise ValueError("Current backend release is outside its release directory.")
-        private(backend / ".env")
+        settings = read_settings(backend / ".env")
         private(release / "image.env")
+        managed = settings.get("DATABASE_MODE") == "managed"
+        database = ManagedDatabase(settings) if managed else None
         project = "quizproject-production-backend"
         marker = backend / ".compose-project"
         if marker.exists() or marker.is_symlink():
@@ -194,11 +267,15 @@ def dump_production(root):
         compose = DOCKER + ["compose", "--project-name", project,
                             "--env-file", str(backend / ".env"), "--env-file", str(release / "image.env"),
                             "--file", str(release / "compose.yaml"), "ps", "--quiet"]
-        containers = [command(compose + [name]).decode().strip() for name in ("mysql", "api")]
+        profiles = {"COMPOSE_PROFILES": "" if managed else "local-database"}
+        services = ("api",) if managed else ("mysql", "api")
+        containers = [command(compose + [name], extra=profiles).decode().strip() for name in services]
         if any(not re.fullmatch(r"[a-f0-9]{12,64}", value) for value in containers):
             raise ValueError("Expected one running MySQL and API container.")
-        api_image = command(DOCKER + ["inspect", "--format", "{{.Config.Image}}", containers[1]]).decode().strip()
-        dump_container(containers[0], api_image)
+        api_image = command(DOCKER + ["inspect", "--format", "{{.Config.Image}}", containers[-1]]).decode().strip()
+        if managed:
+            command(DOCKER + ["pull", "--quiet", database.image], timeout=300)
+        dump_container(database or containers[0], api_image)
 
 
 def stop(process):

@@ -180,7 +180,8 @@ class AdoptionTest(unittest.TestCase):
                               (ROOT / "deploy/digitalocean/compose.yaml", ["--env-file", str(self.base / "test.env")])):
             result = subprocess.run(["docker", "compose", "--project-name", "quizproject", "--env-file", "/dev/null",
                                      *extra, "--file", str(source), "config", "--format", "json"],
-                                    env={**os.environ, "APP_IMAGE": services["api"]["Config"]["Image"], "DEPLOY_ENV": "production"},
+                                    env={**os.environ, "APP_IMAGE": services["api"]["Config"]["Image"], "DEPLOY_ENV": "production",
+                                         "COMPOSE_PROFILES": "local-database"},
                                     capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stderr)
             compose = json.loads(result.stdout)

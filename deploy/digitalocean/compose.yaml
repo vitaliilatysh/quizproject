@@ -1,6 +1,10 @@
 services:
+  # The on-host database is the default. A Droplet whose backend .env sets
+  # DATABASE_MODE=managed runs without this profile and uses DB_HOST instead
+  # (DigitalOcean Managed MySQL); see docs/managed-mysql.md.
   mysql:
     image: ${MYSQL_IMAGE:-mysql:8.4}
+    profiles: [local-database]
     restart: unless-stopped
     command: ["--innodb-buffer-pool-size=268435456", "--max-connections=60"]
     environment:
@@ -51,7 +55,7 @@ services:
     pids_limit: 256
     stop_grace_period: 30s
     environment:
-      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-quizproject}?characterEncoding=UTF-8&serverTimezone=UTC
+      DB_URL: jdbc:mysql://${DB_HOST:-mysql}:${DB_PORT:-3306}/${MYSQL_DATABASE:-quizproject}?characterEncoding=UTF-8&serverTimezone=UTC&sslMode=${DB_SSL_MODE:-PREFERRED}
       DB_USERNAME: ${MYSQL_USER:-quiz_app}
       DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD on the Droplet}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET on the Droplet}
@@ -68,6 +72,7 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+        required: false
       redis:
         condition: service_healthy
     networks:

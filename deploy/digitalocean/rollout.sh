@@ -30,6 +30,25 @@ if [[ -e "$root/.compose-project" || -L "$root/.compose-project" ]]; then
   [[ "$project" == quizproject ]]
 fi
 
+# The backend runs its own MySQL unless the Droplet opted into a managed one.
+profiles=''
+database_mode=local
+if [[ "$component" == backend ]]; then
+  profiles=local-database
+  if grep -qxE "DATABASE_MODE=(managed|'managed'|\"managed\")" "$root/.env"; then
+    grep -qE "^DB_HOST=(['\"]?)[A-Za-z0-9][A-Za-z0-9.-]*\\1$" "$root/.env" || {
+      echo 'DATABASE_MODE=managed requires DB_HOST in the backend .env.' >&2
+      exit 1
+    }
+    profiles=''
+    database_mode=managed
+  fi
+  # Exporting COMPOSE_PROFILES below overrides one set in .env, so keep the
+  # operator's optional profiles (for example metrics) alongside ours.
+  extra=$(sed -n "s/^COMPOSE_PROFILES=['\"]\{0,1\}\([A-Za-z0-9_,-]*\)['\"]\{0,1\}$/\1/p" "$root/.env" | tail -n 1)
+  [[ -z "$extra" ]] || profiles=${profiles:+$profiles,}$extra
+fi
+
 # GitHub concurrency is per repository; this lock also serializes backend and
 # frontend jobs on the host. Both copies use the same environment-level lock.
 exec 9>"$base/$environment/.deploy.lock"
@@ -49,12 +68,18 @@ compose() {
   shift
   env -u APP_IMAGE -u DEPLOY_ENV -u DOCKER_HOST -u DOCKER_CONTEXT \
     -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
+    COMPOSE_PROFILES="$profiles" \
     docker --host=unix:///var/run/docker.sock compose --project-name "$project" \
     --env-file "$root/.env" --env-file "$release_dir/image.env" \
     --file "$release_dir/compose.yaml" "$@"
 }
 rollback() {
-  if [[ -n "$previous" ]]; then
+  if [[ -n "$previous" && "$database_mode" == managed ]] &&
+     ! grep -q 'profiles: \[local-database\]' "$previous/compose.yaml"; then
+    # Releases from before managed MySQL always connect to the on-host
+    # database, which no longer holds current data after the cutover.
+    echo 'The previous release predates managed MySQL; not rolling back to it.' >&2
+  elif [[ -n "$previous" ]]; then
     echo 'Restoring the previous image and deployment configuration.' >&2
     compose "$previous" up --detach --wait --wait-timeout 180 || {
       echo 'Rollback failed; inspect the services on the Droplet.' >&2
