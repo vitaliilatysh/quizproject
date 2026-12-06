@@ -181,6 +181,15 @@ for a separately prepared staging server; it is never selected automatically.
 5. Switch `current` only after success. On a failed start, reapply the previous
    release and wait for health. On the first failure there is no prior release;
    data volumes are left intact for diagnosis. No deploy removes volumes.
+6. Check production through the public origin (`DO_PUBLIC_ORIGIN`) before and
+   after the rollout with `deploy/digitalocean/post_deploy_check.py`: the backend
+   checks the public catalogue API, the frontend also `/healthz` and the page. If
+   production was healthy before and stays unhealthy for about a minute after,
+   the workflow verifies the signature of the image that ran before and ships it
+   again as release `<run>-<attempt>-rollback`, then checks once more. The run
+   stays red either way, so a rolled-back release is never mistaken for a
+   success. When production was already unhealthy, nothing is rolled back
+   automatically. Without `DO_PUBLIC_ORIGIN` the check is skipped with a warning.
 
 The two repositories share a server-side lock because GitHub concurrency groups
 do not coordinate across repositories. Application deployments do not explicitly
