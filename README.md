@@ -9,8 +9,21 @@ Frontend: [quizproject-web](https://github.com/vitaliilatysh/quizproject-web).
 
 ## Поточна архітектура
 
-Один Gradle-модуль `api`; код у `api/src/main/java/ua/nure/latysh/quizzes/api`
-організований за функціями:
+Один кореневий Gradle-проєкт зі стандартною структурою:
+
+```text
+src/
+├── main/
+│   ├── java/ua/nure/latysh/quizzes/api/  # застосунок і функціональні пакети
+│   └── resources/                       # application.yml та db/migration
+└── test/
+    ├── java/ua/nure/latysh/quizzes/api/  # тести й спільні контрактні перевірки
+    └── resources/                       # тестова конфігурація та SQL fixtures
+```
+
+Gradle-конфігурація та lockfile розміщені в корені. `docs/` містить документацію,
+`deploy/` — конфігурацію DigitalOcean, `.github/` — автоматизацію CI/CD.
+Java-код організований за функціями:
 
 | Пакет | Відповідальність |
 | --- | --- |
@@ -30,15 +43,15 @@ Specification для каталогу, Strategy для rate limiting і Facade �
 
 ## Технології
 
-- Java 25, Spring Boot 4.1, Spring Security;
+- Java 25, Spring Boot 4.2, Spring Security;
 - Spring Data JPA / Hibernate, MySQL 8.4, Flyway;
 - Spring Data Redis, JWT і ротація refresh-сесій;
 - Micrometer / Prometheus, OpenAPI / Swagger UI;
 - Gradle Wrapper, JUnit 6, Testcontainers, JaCoCo та SonarCloud.
 
-Точні версії: [api/build.gradle](api/build.gradle), [build.gradle](build.gradle),
+Точні версії: [build.gradle](build.gradle),
 [Gradle Wrapper](gradle/wrapper/gradle-wrapper.properties) та закомічені `gradle.lockfile`.
-Перевизначення версій Tomcat і Jackson у `api/build.gradle` також входять до lockfile.
+Перевизначення версій Tomcat і Jackson у `build.gradle` також входять до lockfile.
 
 ## Локальний запуск
 
@@ -80,10 +93,10 @@ export DB_PASSWORD="local-db-password"
 export REDIS_HOST="localhost"
 export JWT_SECRET="$(openssl rand -base64 32)"
 export CORS_ALLOWED_ORIGINS="http://127.0.0.1:4173"
-./gradlew :api:bootRun
+./gradlew bootRun
 ~~~
 
-У Windows задайте ті самі змінні та виконайте `gradlew.bat :api:bootRun`.
+У Windows задайте ті самі змінні та виконайте `gradlew.bat bootRun`.
 Flyway застосовує міграції під час запуску.
 
 | Локальна адреса | Призначення |
@@ -116,34 +129,34 @@ docker exec --env MYSQL_PWD=local-db-password quiz-mysql \
 ## Збірка і перевірки
 
 ~~~bash
-./gradlew clean :api:check :api:integrationTest :api:bootJar
+./gradlew clean check integrationTest bootJar
 ~~~
 
-- `:api:check` запускає unit/contract-тести та вимагає **100% покриття рядків, методів і гілок**.
-- `:api:integrationTest` потребує Docker: Testcontainers піднімає MySQL і Redis,
+- `check` запускає unit/contract-тести та вимагає **100% покриття рядків, методів і гілок**.
+- `integrationTest` потребує Docker: Testcontainers піднімає MySQL і Redis,
   перевіряє Flyway-міграції, конкурентні операції, rate limits, кешування та HTTP-поведінку.
-- `:api:bootJar` створює executable JAR у `api/build/libs`.
-- JaCoCo-звіти доступні в `api/build/reports/jacoco/test`.
+- `bootJar` створює executable JAR у `build/libs`.
+- JaCoCo-звіти доступні в `build/reports/jacoco/test`.
 
 Швидка перевірка без інтеграційного стека:
 
 ~~~bash
-./gradlew :api:check
+./gradlew check
 ~~~
 
 Експорт контракту для frontend:
 
 ~~~bash
-./gradlew :api:test --tests '*OpenApiExportTest' --no-daemon
+./gradlew test --tests '*OpenApiExportTest' --no-daemon
 ~~~
 
-Результат: `api/build/openapi/openapi.json`. Frontend CI порівнює цей експорт
+Результат: `build/openapi/openapi.json`. Frontend CI порівнює цей експорт
 з актуального `master` зі своїм snapshot і згенерованими типами.
 
-Залежності зафіксовані в кореневому та `api/gradle.lockfile`.
+Залежності зафіксовані в кореневому `gradle.lockfile`.
 Після ручної зміни залежностей оновіть lockfile локально через
-`./gradlew :dependencies :api:dependencies --write-locks` і закомітьте його.
-Завдання `dependencies` резолвлять конфігурації кореня та `api`; один прапорець
+`./gradlew dependencies --write-locks` і закомітьте його.
+Завдання `dependencies` резолвить конфігурації застосунку; один прапорець
 `--write-locks` без завдань не виконує повного оновлення. CI перевіряє наявні локи;
 Dependabot оновлює їх разом із залежностями.
 
@@ -185,7 +198,7 @@ ID відповідей, їх правильність, знімки запит�
 
 ## Конфігурація
 
-Джерело значень за замовчуванням — [application.yml](api/src/main/resources/application.yml).
+Джерело значень за замовчуванням — [application.yml](src/main/resources/application.yml).
 `JWT_SECRET` обов'язковий; для MySQL і Redis потрібні доступні сервіси та відповідні облікові дані.
 
 | Змінна | Типово | Призначення |
@@ -296,7 +309,7 @@ deploy продакшн був здоровий, а після нього ні, 
 - Структуровані JSON-логи містять `X-Correlation-ID`; Prometheus на management-порту
   надає HTTP/JVM/Redis та бізнес-метрики; у продакшні їх збирає Grafana Alloy
   ([docs/production-metrics.md](docs/production-metrics.md)).
-- Flyway-міграції з `api/src/main/resources/db/migration` входять до JAR.
+- Flyway-міграції з `src/main/resources/db/migration` входять до JAR.
   Для наявної схеми без `flyway_schema_history` потрібні резервна копія,
   звірка схеми та окремий baseline перед першим запуском Flyway.
 
