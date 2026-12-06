@@ -59,6 +59,16 @@ class ActuatorPortIntegrationTest {
                 .contains("quiz_rate_limit_requests_total")
                 .contains("http_server_requests_seconds")
                 .contains("uri=\"/api/v1/quizzes\"");
+
+        // Seven fixed latency buckets plus +Inf. Micrometer's percentile histogram
+        // would publish ~70 per series, which is what a hosted Prometheus bills by.
+        long buckets = scrape.body().lines()
+                .filter(line -> line.startsWith("http_server_requests_seconds_bucket{"))
+                .filter(line -> line.contains("uri=\"/api/v1/quizzes\""))
+                .filter(line -> line.contains("method=\"GET\""))
+                .filter(line -> line.contains("status=\"200\""))
+                .count();
+        assertThat(buckets).isEqualTo(8);
     }
 
     @Test

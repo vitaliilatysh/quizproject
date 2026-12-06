@@ -82,6 +82,36 @@ services:
       start_period: 40s
     logging: *logging
 
+  # Ships the backend's Prometheus metrics to Grafana Cloud. Off unless the
+  # backend .env sets COMPOSE_PROFILES=metrics; see docs/production-metrics.md.
+  alloy:
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.22.0}
+    profiles: [metrics]
+    restart: unless-stopped
+    command: ["run", "--server.http.listen-addr=127.0.0.1:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    read_only: true
+    # The write-ahead log lives in memory: a restart loses at most the samples
+    # not yet sent, and no volume ownership has to match the image's user.
+    tmpfs: [/tmp, /var/lib/alloy/data]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 128
+    environment:
+      DEPLOY_ENV: ${DEPLOY_ENV:?A deployment environment is required}
+      GRAFANA_CLOUD_PROM_URL: ${GRAFANA_CLOUD_PROM_URL:-}
+      GRAFANA_CLOUD_PROM_USER: ${GRAFANA_CLOUD_PROM_USER:-}
+      GRAFANA_CLOUD_API_TOKEN: ${GRAFANA_CLOUD_API_TOKEN:-}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+    depends_on:
+      api:
+        condition: service_started
+    # The data network is internal; the public one gives the egress that
+    # remote_write needs and reaches the API's management port by service name.
+    networks: [public]
+    logging: *logging
+
 networks:
   data:
     internal: true
