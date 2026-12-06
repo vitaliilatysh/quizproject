@@ -27,6 +27,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+        # Stamps every line with its compose service. Alloy reads these files
+        # without the Docker socket, so this is how it labels the logs it ships.
+        labels: com.docker.compose.project,com.docker.compose.service
 
   redis:
     image: ${REDIS_IMAGE:-redis:8.2.8-alpine}
@@ -91,17 +94,16 @@ services:
       start_period: 40s
     logging: *logging
 
-  # Ships the backend's Prometheus metrics to Grafana Cloud. Off unless the
-  # backend .env sets COMPOSE_PROFILES=metrics; see docs/production-metrics.md.
+  # Ships the backend's Prometheus metrics and every container's logs to
+  # Grafana Cloud. Off unless the backend .env sets COMPOSE_PROFILES=metrics
+  # (or logs); see docs/production-metrics.md and docs/production-logs.md.
   alloy:
     image: ${ALLOY_IMAGE:-grafana/alloy:v1.22.0}
-    profiles: [metrics]
+    profiles: [metrics, logs]
     restart: unless-stopped
-    command: ["run", "--server.http.listen-addr=127.0.0.1:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    command: ["run", "--server.http.listen-addr=127.0.0.1:12345", "--storage.path=/var/lib/alloy-state", "/etc/alloy/config.alloy"]
     read_only: true
-    # The write-ahead log lives in memory: a restart loses at most the samples
-    # not yet sent, and no volume ownership has to match the image's user.
-    tmpfs: [/tmp, /var/lib/alloy/data]
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
@@ -110,9 +112,21 @@ services:
       DEPLOY_ENV: ${DEPLOY_ENV:?A deployment environment is required}
       GRAFANA_CLOUD_PROM_URL: ${GRAFANA_CLOUD_PROM_URL:-}
       GRAFANA_CLOUD_PROM_USER: ${GRAFANA_CLOUD_PROM_USER:-}
+      GRAFANA_CLOUD_LOKI_URL: ${GRAFANA_CLOUD_LOKI_URL:-}
+      GRAFANA_CLOUD_LOKI_USER: ${GRAFANA_CLOUD_LOKI_USER:-}
       GRAFANA_CLOUD_API_TOKEN: ${GRAFANA_CLOUD_API_TOKEN:-}
     volumes:
       - ./config.alloy:/etc/alloy/config.alloy:ro
+      # Log read positions and the metrics WAL. Each deploy recreates this
+      # container (the config path moves with the release), so without a
+      # volume every rollout would re-send all 30 MB of each container's logs.
+      # A fresh path, not the image's /var/lib/alloy: a new volume there would
+      # copy the image's non-root ownership, which root without capabilities
+      # cannot write.
+      - alloy-state:/var/lib/alloy-state
+      # The json-file logs of every container on the Droplet, frontend
+      # included. Read-only, and no docker.sock: socket access is host root.
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
     depends_on:
       api:
         condition: service_started
@@ -131,3 +145,5 @@ volumes:
   mysql-data:
     name: ${MYSQL_DATA_VOLUME:-quizproject-${DEPLOY_ENV}-backend_mysql-data}
     external: ${MYSQL_DATA_EXTERNAL:-false}
+  alloy-state:
+    name: quizproject-${DEPLOY_ENV}-alloy-state
