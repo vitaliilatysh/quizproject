@@ -65,6 +65,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: false
           outputs: type=cacheonly
+          no-cache-filters: builder
           cache-from: |
             type=gha,scope=publish
             type=gha,scope=verify
