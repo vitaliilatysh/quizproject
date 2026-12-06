@@ -213,3 +213,22 @@ After deployment, verify `/healthz`, `/runtime-config.js`, `/api/v1/quizzes` and
 login/attempt completion over the public HTTPS origin. Inspect failures using
 `docker compose ... ps` and bounded service logs on the server. Do not print
 resolved Compose environments or upload plaintext database dumps to Actions artifacts.
+
+## Error tracking (Sentry)
+
+Off until a DSN is configured. Unhandled exceptions — every 500 the API answers,
+and failures in filters — are reported to Sentry once
+`/opt/quizproject/production/backend/.env` on the Droplet has:
+
+```
+SENTRY_DSN=https://<key>@o<org>.ingest.<region>.sentry.io/<project>
+```
+
+The next backend deployment (any merge to `master`, or **Deploy DigitalOcean**
+with `workflow_dispatch`) passes it to the API; `SENTRY_ENVIRONMENT` is the
+deployment environment. Remove the line and redeploy to turn it off. Client
+errors (4xx) are not reported. With `sentry.send-default-pii: false` no request
+bodies, cookies or credential headers (`Authorization`, `Cookie`,
+`X-Forwarded-For` and the SDK's other sensitive headers) are sent; ordinary
+headers such as `User-Agent` and `Referer` still accompany an event. The web client has its own DSN in the
+frontend `.env`; see the frontend repository's `deploy/digitalocean/README.md`.

@@ -67,6 +67,14 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+    // Error tracking. Inert unless SENTRY_DSN is set: without it the
+    // auto-configuration does not load, so tests and local runs are unchanged.
+    // The logback integration is what reports 5xx — ApiExceptionHandler's
+    // catch-all logs every unhandled exception at ERROR, and that log line
+    // becomes the Sentry event (with the stack trace and correlation id MDC).
+    implementation platform('io.sentry:sentry-bom:8.64.0')
+    implementation 'io.sentry:sentry-spring-boot-4-starter'
+    implementation 'io.sentry:sentry-logback'
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
     runtimeOnly 'com.mysql:mysql-connector-j'
     runtimeOnly 'org.flywaydb:flyway-mysql'

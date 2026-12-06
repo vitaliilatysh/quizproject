@@ -69,6 +69,10 @@ services:
       SWAGGER_UI_ENABLED: "false"
       API_DOCS_ENABLED: "false"
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError
+      # Error tracking: set SENTRY_DSN in this component's .env on the Droplet.
+      # Empty (the default) leaves the SDK disabled.
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${DEPLOY_ENV}
     depends_on:
       mysql:
         condition: service_healthy
