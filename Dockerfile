@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 
-FROM eclipse-temurin:25-jdk-noble AS builder
+# Build the portable JAR once on the builder's native architecture.
+# Runtime stages still target each requested image platform.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk-noble AS builder
 
 WORKDIR /workspace
 
