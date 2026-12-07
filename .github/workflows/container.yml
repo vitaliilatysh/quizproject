@@ -55,19 +55,8 @@ jobs:
             type=gha,scope=verify
           cache-to: type=gha,mode=max,scope=verify
 
-      # ignore-unfixed keeps this actionable: only vulnerabilities that have a
-      # published fix can fail the build, so going red always means there is a
-      # base image or dependency bump to take. Trivy's image scan also runs its
-      # secret scanner over the layers by default.
-      - name: Reject fixed critical and high vulnerabilities
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ${{ env.TEST_IMAGE }}
-          format: table
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: '1'
-
+      # Detached containers initialize while Trivy scans. Their readiness is
+      # checked below, before anything uses the database or Redis.
       - name: Start MySQL and Redis
         shell: bash
         run: |
@@ -84,13 +73,32 @@ jobs:
             redis:8.2.8-alpine redis-server --save '' --appendonly no \
             --requirepass container-redis-password
 
+      # ignore-unfixed keeps this actionable: only vulnerabilities that have a
+      # published fix can fail the build, so going red always means there is a
+      # base image or dependency bump to take. Trivy's image scan also runs its
+      # secret scanner over the layers by default.
+      - name: Reject fixed critical and high vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.TEST_IMAGE }}
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Wait for MySQL and Redis readiness
+        shell: bash
+        run: |
           for attempt in {1..60}; do
-            if docker exec quiz-mysql mysqladmin ping --host=127.0.0.1 \
-              --user=root --password=container-root-password --silent; then
+            if docker exec quiz-mysql mysql --connect-timeout=2 --host=127.0.0.1 \
+              --user=quiz_app --password=container-db-password tests_db --execute='SELECT 1' \
+              && [ "$(docker exec quiz-redis redis-cli --no-auth-warning \
+                --pass container-redis-password ping)" = PONG ]; then
               exit 0
             fi
             if [ "${attempt}" -eq 60 ]; then
               docker logs quiz-mysql
+              docker logs quiz-redis
               exit 1
             fi
             sleep 2

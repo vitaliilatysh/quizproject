@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Java 25, MySQL, Redis and manifests
+  deployment:
+    name: Deployment configuration and automation
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -50,6 +50,14 @@ jobs:
             --volume "$PWD/deploy/digitalocean/config.alloy:/config.alloy:ro" \
             "$ALLOY_IMAGE" fmt /config.alloy > /dev/null
 
+  unit:
+    name: Unit tests, coverage and OpenAPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Set up Java and Gradle
         uses: ./.github/actions/setup-java-gradle
 
@@ -60,8 +68,8 @@ jobs:
       # currently serves, which is exactly what the lockfiles exist to prevent.
       # Changing a dependency means running `./gradlew --write-locks` locally
       # and committing the updated lockfiles.
-      - name: Build, test, and package
-        run: ./gradlew clean check integrationTest bootJar --no-daemon
+      - name: Run unit tests, enforce coverage and package
+        run: ./gradlew clean check bootJar --no-daemon
 
       - name: Upload generated OpenAPI contract
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -70,6 +78,39 @@ jobs:
           path: build/openapi/openapi.json
           if-no-files-found: error
           retention-days: 30
+
+  integration:
+    name: Integration tests with MySQL and Redis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/setup-java-gradle
+
+      - name: Run integration tests
+        run: ./gradlew clean integrationTest --no-daemon
+
+  # Preserve the required check's name and fail even when a dependency was
+  # cancelled or skipped: GitHub otherwise skips jobs with failed needs.
+  build:
+    name: Java 25, MySQL, Redis and manifests
+    if: always()
+    needs: [unit, integration, deployment]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require every CI job to pass
+        env:
+          UNIT_RESULT: ${{ needs.unit.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+          DEPLOYMENT_RESULT: ${{ needs.deployment.result }}
+        run: |
+          test "$UNIT_RESULT" = success
+          test "$INTEGRATION_RESULT" = success
+          test "$DEPLOYMENT_RESULT" = success
 
   retire-legacy-deploy:
     name: Retire legacy deployment workflow
