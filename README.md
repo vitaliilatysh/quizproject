@@ -237,6 +237,13 @@ ID відповідей, їх правильність, знімки запит�
 | [Production database backup](.github/workflows/database-backup.yml) | щодня о 02:20 UTC, зміни backup у `master`, вручну | зашифрований backup на 14 днів; порівняння таблиць і перевірка API на відновленій базі |
 | [Production health](.github/workflows/production-health.yml) | кожні 15 хвилин, вручну | HTTPS, API, строк сертифіката й актуальність перевіреного backup; один GitHub-інцидент при відмові та push через ntfy, якщо задано `ALERT_NTFY_URL` ([налаштування](docs/database-recovery.md#phone-push-alerts-ntfy)) |
 
+CI паралельно запускає unit/contract-тести з покриттям і пакуванням JAR,
+integration-тести з власним Testcontainers-стеком та перевірки deployment/automation.
+Обов'язкова перевірка `Java 25, MySQL, Redis and manifests` проходить лише після
+успіху всіх трьох jobs; помилка, скасування або пропуск будь-якого з них блокує її.
+У container workflow MySQL і Redis запускаються до Trivy, тому ініціалізація баз
+відбувається під час сканування. Перед smoke-тестами перевіряється готовність обох.
+
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
 Гейт покриття залишається в CI. Повний Sonar-аналіз використовує JaCoCo для Java
 та `build/python-coverage.xml` для deployment/automation-скриптів.
