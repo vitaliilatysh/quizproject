@@ -278,6 +278,7 @@ jobs:
     # gate passed. Explicitly require both results when overriding success().
     if: >-
       always()
+      && !cancelled()
       && needs.verify.result == 'success'
       && needs.prepare.result == 'success'
       && github.event_name != 'pull_request'
