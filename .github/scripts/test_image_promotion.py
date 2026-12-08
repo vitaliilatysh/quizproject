@@ -153,6 +153,9 @@ class ContainerGateTest(unittest.TestCase):
         self.assertIn("name: Container, security and manifests", self.gate)
         publish = self.workflow.split("\n  publish:\n", 1)[1]
         self.assertIn("needs: [verify, prepare]", publish)
+        self.assertIn("always()", publish)
+        self.assertIn("needs.verify.result == 'success'", publish)
+        self.assertIn("needs.prepare.result == 'success'", publish)
         self.assertIn("github.ref == 'refs/heads/master'", publish)
 
     def test_failure_cancellation_and_skip_cannot_approve_pr_or_feature_dispatch(self):
