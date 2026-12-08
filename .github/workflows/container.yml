@@ -274,7 +274,15 @@ jobs:
 
   publish:
     name: Publish immutable image
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    # A skipped PR-only ancestor must not skip publication after the aggregate
+    # gate passed. Explicitly require both results when overriding success().
+    if: >-
+      always()
+      && !cancelled()
+      && needs.verify.result == 'success'
+      && needs.prepare.result == 'success'
+      && github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/master'
     needs: [verify, prepare]
     runs-on: ubuntu-latest
     timeout-minutes: 30
