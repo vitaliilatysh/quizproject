@@ -18,8 +18,57 @@ env:
   TEST_IMAGE: quizproject-api:test
 
 jobs:
-  verify:
-    name: Container, security and manifests
+  # Prepare the archive while smoke/security checks run. Registry write and
+  # OIDC permissions belong only to the publish job after both have passed.
+  prepare:
+    name: Prepare release image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      image_digest: ${{ steps.build.outputs.digest }}
+      artifact_id: ${{ steps.archive.outputs.artifact-id }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build multi-platform OCI archive
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          outputs: type=oci,dest=${{ runner.temp }}/release-image.tar
+          tags: ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=sha-${{ github.sha }}
+            org.opencontainers.image.title=Quiz Project API
+          cache-from: type=gha,scope=publish
+          cache-to: type=gha,mode=max,scope=publish
+          provenance: mode=max
+          sbom: true
+
+      - name: Upload release archive
+        id: archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-image
+          path: ${{ runner.temp }}/release-image.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  checks:
+    name: Container smoke tests and security
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -29,20 +78,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # `docker build` here shared no layers with the publish job, so every run
-      # rebuilt the image from scratch. Building through buildx lets this job
-      # reuse the amd64 layers the publish job already produced. `load` puts the
-      # result in the local daemon so the Trivy scan and the smoke test below
-      # still see a normal local image.
-      #
-      # The scopes are NOT optional. This job builds amd64 only; publish builds
-      # amd64 + arm64. Both writing `mode=max` into the default (unnamed) scope
-      # means this job's amd64-only export replaces the entry publish reads, so
-      # publish loses its arm64 layers and rebuilds them under QEMU emulation.
-      # Measured on two master merges that touched no application source:
-      # publish took 28s with its cache intact and 787s after it was clobbered.
-      # Reading `scope=publish` keeps the win here; writing to `scope=verify`
-      # keeps publish's cache untouched.
+      # Reuse the full release cache, but write the amd64-only test cache to a
+      # separate scope so it cannot evict prepare's arm64 layers. `load` makes
+      # the test image available to Trivy and the local smoke containers.
       - name: Build test image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -190,10 +228,54 @@ jobs:
       - name: Smoke test DigitalOcean Compose deployment
         run: bash .github/scripts/smoke-digitalocean.sh
 
+  validate-archive:
+    name: Validate release archive promotion
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
+    needs: [checks, prepare]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download prepared release image
+        uses: ./.github/actions/download-release-image
+        with:
+          artifact-id: ${{ needs.prepare.outputs.artifact_id }}
+
+      - name: Validate the archive and copy it with its digest intact
+        env:
+          IMAGE_DIGEST: ${{ needs.prepare.outputs.image_digest }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: bash .github/scripts/promote-image.sh validate
+
+  # Keep the existing required check, including archive preparation and the
+  # PR promotion check, so auto-merge cannot overlook a failed parallel job.
+  verify:
+    name: Container, security and manifests
+    if: always()
+    needs: [checks, prepare, validate-archive]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require every container check to pass
+        env:
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          VALIDATION_RESULT: ${{ needs.validate-archive.result }}
+        run: |
+          test "$CHECKS_RESULT" = success
+          test "$PREPARE_RESULT" = success
+          if [[ "$GITHUB_REF" == refs/heads/master && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            test "$VALIDATION_RESULT" = skipped
+          else
+            test "$VALIDATION_RESULT" = success
+          fi
+
   publish:
     name: Publish immutable image
-    if: github.event_name != 'pull_request'
-    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: [verify, prepare]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -209,11 +291,10 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Download prepared release image
+        uses: ./.github/actions/download-release-image
+        with:
+          artifact-id: ${{ needs.prepare.outputs.artifact_id }}
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -222,25 +303,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and publish multi-platform image
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ${{ env.IMAGE_NAME }}:master
-            ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=sha-${{ github.sha }}
-            org.opencontainers.image.title=Quiz Project API
-          cache-from: type=gha,scope=publish
-          cache-to: type=gha,mode=max,scope=publish
-          provenance: mode=max
-          sbom: true
+      - name: Publish the prepared image with its digest intact
+        env:
+          IMAGE_DIGEST: ${{ needs.prepare.outputs.image_digest }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: bash .github/scripts/promote-image.sh publish
 
       # The image already carried an SBOM and build provenance, but nothing
       # attested that GHCR is serving the artifact this workflow produced.
@@ -250,13 +317,13 @@ jobs:
       - name: Sign the published image
         shell: bash
         env:
-          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ needs.prepare.outputs.image_digest }}
         run: cosign sign --yes "${IMAGE_NAME}@${IMAGE_DIGEST}"
 
       - name: Verify the signature
         shell: bash
         env:
-          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ needs.prepare.outputs.image_digest }}
         run: |
           cosign verify \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
