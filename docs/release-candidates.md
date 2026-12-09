@@ -26,6 +26,8 @@ Missing, stale, foreign or mismatched evidence selects the ordinary full pipelin
 Automation changes, direct pushes, non-squash merges and rerun candidates also
 use that path. `force_full=true` is available on the three manual check workflows.
 The first merge introducing this automation therefore performs a full rollout.
+Dependabot PRs without a Sonar token issue no checked Sonar marker and cannot
+qualify for reuse; a missing token for ordinary analysis is an error.
 
 ## Publication and deployment
 

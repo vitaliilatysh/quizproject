@@ -1,7 +1,9 @@
 """Keep Sonar proof gating separate from asynchronous dashboard reporting."""
+import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import textwrap
 import unittest
 
@@ -33,10 +35,42 @@ class SonarReuseTest(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_run' && 'report' || 'gate'", self.workflow)
         self.assertIn('workflows: ["Deploy to DigitalOcean"]', self.workflow)
         self.assertIn("github.event.workflow_run.head_repository.id == github.repository_id", self.workflow)
-        self.assertIn("github.actor_id != '49699333'", self.workflow)
+        self.assertNotIn("github.actor", self.workflow)
         self.assertIn("name: checked-sonar-${{ github.sha }}", self.workflow)
         release = (ROOT / ".github/scripts/verify_release.py").read_text()
         self.assertIn('RELEASE_EVENTS = ("push", "workflow_dispatch")', release)
+
+    def test_only_a_same_repository_dependabot_pr_can_skip_a_missing_token(self):
+        access = self.workflow.split("      - name: Detect Sonar access\n", 1)[1].split("      - name:", 1)[0]
+        script = textwrap.dedent(access.split("        run: |\n", 1)[1])
+        cases = [
+            ("present-token", "push", 7, 10, 0, "available=true"),
+            ("", "pull_request", 49699333, 10, 0, "available=false"),
+            ("", "pull_request", 7, 10, 1, ""),
+            ("", "pull_request", 49699333, 99, 1, ""),
+            ("", "push", 49699333, 10, 1, ""),
+            ("", "workflow_run", 49699333, 10, 1, ""),
+        ]
+        for token, event, author, repo, code, expected in cases:
+            with self.subTest(event=event, author=author, repo=repo), tempfile.TemporaryDirectory() as directory:
+                payload = Path(directory) / "event.json"
+                output = Path(directory) / "output"
+                payload.write_text(json.dumps({"repository": {"id": 10}, "pull_request": {
+                    "user": {"id": author}, "head": {"repo": {"id": repo}}}}))
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", script],
+                                        env={**os.environ, "SONAR_TOKEN": token, "GITHUB_EVENT_NAME": event,
+                                             "GITHUB_EVENT_PATH": str(payload), "GITHUB_OUTPUT": str(output)},
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(code, result.returncode, result.stderr)
+                self.assertEqual(expected, output.read_text().strip() if output.exists() else "")
+                self.assertNotIn("present-token", result.stdout + result.stderr)
+
+    def test_every_analysis_step_requires_access_before_a_checked_marker_is_issued(self):
+        analysis = self.workflow.split("\n  full-analysis:\n", 1)[1].split("\n  analysis:\n", 1)[0]
+        steps = analysis.split("      - name: ")[2:]
+        self.assertTrue(steps)
+        for step in steps:
+            self.assertIn("steps.access.outputs.available == 'true'", step, step.splitlines()[0])
 
 
 if __name__ == "__main__":
