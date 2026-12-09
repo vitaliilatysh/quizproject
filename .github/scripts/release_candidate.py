@@ -30,7 +30,7 @@ def require(condition, reason):
 
 
 def api(repo, resource, **query):
-    url = f"https://api.github.com/repos/{repo}/{resource}"
+    url = f"https://api.github.com/repos/{repo}" + (f"/{resource}" if resource else "")
     if query:
         url += "?" + urllib.parse.urlencode(query)
     request = urllib.request.Request(url, headers={

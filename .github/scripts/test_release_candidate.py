@@ -218,6 +218,12 @@ class CandidateCliTest(unittest.TestCase):
         self.assertEqual("Bearer test-token", request.get_header("Authorization"))
         self.assertEqual(20, timeout)
 
+    def test_repository_identity_request_uses_the_canonical_endpoint(self):
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "test-token"}), \
+                mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b'{"id":10}')) as opened:
+            self.assertEqual({"id": 10}, candidate.api(REPO, ""))
+        self.assertEqual("https://api.github.com/repos/" + REPO, opened.call_args.args[0].full_url)
+
     def test_selection_outputs_only_bound_values_and_falls_back_on_unavailable_metadata(self):
         for result in ({"reused": "true", "source_sha": SOURCE, "artifact_id": 23},
                        candidate.Unavailable("stale candidate"), OSError("not printed"), KeyError("missing")):
