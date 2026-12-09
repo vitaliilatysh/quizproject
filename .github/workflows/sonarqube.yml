@@ -7,17 +7,46 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
+    inputs:
+      force_full:
+        description: Run a full analysis instead of reusing a checked candidate
+        type: boolean
+        default: false
+  # Refresh the main-branch dashboard after deployment. This reporting run is
+  # not a release check; pre-merge Sonar already checked the reused code.
+  workflow_run:
+    workflows: ["Deploy to DigitalOcean"]
+    types: [completed]
+    branches: [master]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: sonar-${{ github.workflow }}-${{ github.ref }}
+  group: sonar-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_run' && 'report' || 'gate' }}
   cancel-in-progress: true
 
 jobs:
-  analysis:
-    name: Build and analyze
+  candidate:
+    name: Select checked candidate
+    if: github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      reused: ${{ steps.select.outputs.reused }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select candidate
+        id: select
+        uses: ./.github/actions/select-release-candidate
+        with:
+          force-full: ${{ inputs.force_full || false }}
+
+  full-analysis:
+    name: Run Sonar analysis
+    needs: candidate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Dependabot pull requests run with a restricted token and are not given
@@ -37,7 +66,13 @@ jobs:
     # The alternative is storing SONAR_TOKEN as a Dependabot secret, which
     # hands the token to bot-triggered runs in order to analyze dependency
     # bumps. Not worth it.
-    if: github.actor != 'dependabot[bot]'
+    if: >-
+      !cancelled() && github.actor != 'dependabot[bot]'
+      && (github.event_name != 'workflow_run'
+          || (github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.head_repository.full_name == github.repository))
+      && (github.event_name == 'pull_request' || github.event_name == 'workflow_run'
+          || needs.candidate.outputs.reused != 'true')
 
     steps:
       - name: Check out repository
@@ -109,3 +144,39 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: ./gradlew jacocoTestCoverageVerification sonar --no-daemon
+
+      - name: Record checked PR source
+        if: github.event_name == 'pull_request' && success()
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/checked-source.txt"
+      - name: Upload checked PR source
+        if: github.event_name == 'pull_request' && success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-sonar-${{ github.sha }}
+          path: ${{ runner.temp }}/checked-source.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  analysis:
+    name: Build and analyze
+    if: >-
+      always() && !cancelled() && github.actor != 'dependabot[bot]'
+      && (github.event_name != 'workflow_run'
+          || (github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.head_repository.full_name == github.repository))
+    needs: [candidate, full-analysis]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require checked code or a complete analysis
+        env:
+          CANDIDATE_RESULT: ${{ needs.candidate.result }}
+          REUSED: ${{ needs.candidate.outputs.reused }}
+          ANALYSIS_RESULT: ${{ needs.full-analysis.result }}
+        run: |
+          if [[ "$REUSED" == true ]]; then
+            test "$CANDIDATE_RESULT" = success
+            test "$ANALYSIS_RESULT" = skipped
+          else
+            test "$ANALYSIS_RESULT" = success
+          fi

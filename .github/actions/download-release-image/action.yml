@@ -4,6 +4,9 @@ inputs:
   artifact-id:
     description: Artifact ID emitted by the prepare job
     required: true
+  run-id:
+    description: Workflow run that owns the archive
+    default: ${{ github.run_id }}
 runs:
   using: composite
   steps:
@@ -13,6 +16,8 @@ runs:
         artifact-ids: ${{ inputs.artifact-id }}
         path: ${{ runner.temp }}/release-image
         merge-multiple: true
+        run-id: ${{ inputs.run-id }}
+        github-token: ${{ github.token }}
     - name: Check Skopeo
       shell: bash
       # Skopeo is preinstalled on the hosted Ubuntu runner.

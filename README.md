@@ -237,7 +237,14 @@ ID відповідей, їх правильність, знімки запит�
 | [Production database backup](.github/workflows/database-backup.yml) | щодня о 02:20 UTC, зміни backup у `master`, вручну | зашифрований backup на 14 днів; порівняння таблиць і перевірка API на відновленій базі |
 | [Production health](.github/workflows/production-health.yml) | кожні 15 хвилин, вручну | HTTPS, API, строк сертифіката й актуальність перевіреного backup; один GitHub-інцидент при відмові та push через ntfy, якщо задано `ALERT_NTFY_URL` ([налаштування](docs/database-recovery.md#phone-push-alerts-ntfy)) |
 
-CI паралельно запускає unit/contract-тести з покриттям і пакуванням JAR,
+Для звичайного squash-мержа workflow може використати свіжий перевірений OCI artifact із PR.
+Gate звіряє базовий коміт, повний Git tree, маркери CI/Sonar і digest образу.
+Якщо кандидат непридатний, автоматично виконується повний конвеєр.
+Перший rollout цієї автоматизації та зміни правил CI/deployment завжди проходять повністю.
+У ручних запусках `force_full=true` примусово вмикає всі перевірки.
+Умови, підписи та перевірка кандидата описані в [release candidates](docs/release-candidates.md).
+
+Повний CI паралельно запускає unit/contract-тести з покриттям і пакуванням JAR,
 integration-тести з власним Testcontainers-стеком та перевірки deployment/automation.
 Обов'язкова перевірка `Java 25, MySQL, Redis and manifests` проходить лише після
 успіху всіх трьох jobs; помилка, скасування або пропуск будь-якого з них блокує її.

@@ -5,6 +5,8 @@ mode="${1:?Expected validate or publish}"
 [[ "$mode" == validate || "$mode" == publish ]]
 [[ "${IMAGE_DIGEST:?}" =~ ^sha256:[a-f0-9]{64}$ ]]
 [[ "${SOURCE_SHA:?}" =~ ^[a-f0-9]{40}$ ]]
+release_sha="${RELEASE_SHA:-$SOURCE_SHA}"
+[[ "$release_sha" =~ ^[a-f0-9]{40}$ ]]
 archive="oci-archive:${RUNNER_TEMP:?}/release-image/release-image.tar"
 manifest="$RUNNER_TEMP/release-image-manifest.json"
 copied_digest="$RUNNER_TEMP/release-image-copied.digest"
@@ -34,7 +36,7 @@ if [[ "$mode" == validate ]]; then
 else
   authfile="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
   skopeo copy --all --preserve-digests --authfile "$authfile" --digestfile "$copied_digest" \
-    "$archive" "docker://$IMAGE_NAME:sha-$SOURCE_SHA"
+    "$archive" "docker://$IMAGE_NAME:sha-$release_sha"
 fi
 [[ "$(cat "$copied_digest")" == "$IMAGE_DIGEST" ]]
 

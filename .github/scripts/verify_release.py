@@ -8,6 +8,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from release_candidate import api, commit, require
+
 RELEASE_EVENTS = ("push", "workflow_dispatch")
 
 
@@ -68,6 +70,32 @@ def verify(repo, shas, branch, workflows, wait_seconds, fetch=fetch_runs, clock=
         print("Waiting for: " + ", ".join(pending), flush=True)
         sleep(min(10, max(0, deadline - clock())))
 
+
+def image_release(repo, branch, source_sha, digest, signatures, fetch=api):
+    """Read only cosign-verified claims; legacy images retain the strict gate."""
+    check_inputs(repo, [source_sha])
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}", digest), "Invalid image digest")
+    require(isinstance(signatures, list) and signatures, "Missing verified signatures")
+    matching = [item for item in signatures
+                if item.get("critical", {}).get("image", {}).get("docker-manifest-digest") == digest]
+    require(matching, "Verified signature belongs to another image")
+    annotations = [item.get("optional") or {} for item in matching]
+    linked = [item for item in annotations if any(
+        key in item for key in ("release_sha", "source_sha", "source_tree"))]
+    if not linked:
+        return source_sha
+    claims = {(item.get("release_sha"), item.get("source_tree")) for item in linked
+              if item.get("source_sha") == source_sha}
+    require(len(claims) == 1, "Ambiguous or incorrect image release link")
+    release_sha, tree = claims.pop()
+    source = commit(repo, source_sha, fetch)
+    release = source if release_sha == source_sha else commit(repo, release_sha, fetch)
+    require(source["commit"]["tree"]["sha"] == tree == release["commit"]["tree"]["sha"],
+            "Image and release code differ")
+    comparison = fetch(repo, f"compare/{release_sha}..." + urllib.parse.quote(branch, safe=""))
+    require(comparison["status"] in ("ahead", "identical"), "Image release is outside the branch")
+    return release_sha
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True)
@@ -75,7 +103,17 @@ def main():
     parser.add_argument("--branch", required=True)
     parser.add_argument("--workflow", required=True, action="append")
     parser.add_argument("--wait-seconds", type=int, default=300)
+    parser.add_argument("--image-sha")
+    parser.add_argument("--image-digest")
+    parser.add_argument("--signatures")
     args = parser.parse_args()
+    if any((args.image_sha, args.image_digest, args.signatures)):
+        if not all((args.image_sha, args.image_digest, args.signatures)):
+            parser.error("image-sha, image-digest and verified signatures are required together")
+        with open(args.signatures, encoding="utf-8") as source:
+            release = image_release(args.repo, args.branch, args.image_sha,
+                                    args.image_digest, json.load(source))
+        args.sha.append(release)
     verify(args.repo, args.sha, args.branch, args.workflow, args.wait_seconds)
 
 if __name__ == "__main__":
