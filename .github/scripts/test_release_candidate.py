@@ -30,6 +30,7 @@ class GithubFixture:
         controls = [{"path": name, "mode": "040000", "type": "tree", "sha": "1" * 40}
                     for name in (".github", "deploy", "gradle")]
         self.data = {
+            "": {"id": 10},
             "branches/master": {"commit": {"sha": FINAL}},
             f"commits/{FINAL}": commit(FINAL, TREE, [BASE]),
             f"commits/{BASE}": commit(BASE, BASE_TREE, ["0" * 40]),
@@ -94,7 +95,9 @@ class CandidateTest(unittest.TestCase):
     def test_untrusted_or_different_run_context_cannot_supply_a_candidate(self):
         for changes in ({"head_sha": BASE}, {"head_branch": "other"}, {"event": "push"},
                         {"path": ".github/workflows/other.yml"}, {"head_repository": None},
-                        {"repository": None}, {"head_repository": {"full_name": "fork/repo"}}):
+                        {"repository": None}, {"head_repository": {"full_name": "fork/repo"}},
+                        {"head_repository": {"id": 99, "full_name": REPO}},
+                        {"repository": {"id": 99, "full_name": REPO}}):
             with self.subTest(changes=changes):
                 fixture = GithubFixture()
                 fixture.run("ci.yml").update(changes)
@@ -174,6 +177,7 @@ class CandidateTest(unittest.TestCase):
 
     def test_invalid_inputs_never_make_api_requests(self):
         for repo, branch, sha in (("bad", "master", FINAL), (REPO, "bad branch", FINAL),
+                                  (REPO, "../master", FINAL), (REPO, "feature//quiz", FINAL),
                                   (REPO, "master", None), (REPO, "master", "main")):
             with self.assertRaises(candidate.Unavailable):
                 candidate.select(repo, sha, branch, fetch=self.fixture.fetch, now=NOW)

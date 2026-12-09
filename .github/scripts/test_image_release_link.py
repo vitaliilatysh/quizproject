@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -70,17 +71,35 @@ class ImageReleaseLinkTest(unittest.TestCase):
 
     def test_cli_passes_the_verified_release_and_manifest_shas_to_the_existing_gate(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "verified.json"
+            path = Path(directory) / "verified-signatures.json"
             path.write_text(json.dumps(self.signatures))
             args = ["verify_release.py", "--repo", REPO, "--branch", "master", "--sha", HEAD,
-                    "--workflow", "ci.yml", "--image-sha", SOURCE, "--image-digest", DIGEST,
-                    "--signatures", str(path)]
+                    "--workflow", "ci.yml", "--image-sha", SOURCE, "--image-digest", DIGEST]
             with mock.patch("sys.argv", args), \
+                    mock.patch.dict(os.environ, {"RUNNER_TEMP": directory}), \
                     mock.patch.object(verify_release, "image_release", return_value=FINAL) as linked, \
                     mock.patch.object(verify_release, "verify") as verified:
                 verify_release.main()
             linked.assert_called_once_with(REPO, "master", SOURCE, DIGEST, self.signatures)
             verified.assert_called_once_with(REPO, [HEAD, FINAL], "master", ["ci.yml"], 300)
+
+    def test_verified_signature_file_cannot_be_missing_or_redirected(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.dict(os.environ, {"RUNNER_TEMP": directory}):
+            path = Path(directory) / "verified-signatures.json"
+            with self.assertRaises(FileNotFoundError):
+                verify_release.verified_signatures()
+            other = Path(directory) / "unverified.json"
+            other.write_text(json.dumps(self.signatures))
+            path.symlink_to(other)
+            with self.assertRaises(OSError):
+                verify_release.verified_signatures()
+            path.unlink()
+            os.mkfifo(path)
+            with self.assertRaises(Unavailable):
+                verify_release.verified_signatures()
+            with mock.patch.dict(os.environ, {"RUNNER_TEMP": str(other)}), self.assertRaises(Unavailable):
+                verify_release.verified_signatures()
 
     def test_partial_image_arguments_are_rejected(self):
         for option, value in (("--image-sha", SOURCE), ("--image-digest", DIGEST), ("--signatures", "file")):

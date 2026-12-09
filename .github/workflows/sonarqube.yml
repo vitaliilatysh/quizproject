@@ -21,7 +21,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: sonar-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_run' && 'report' || 'gate' }}
@@ -30,7 +29,10 @@ concurrency:
 jobs:
   candidate:
     name: Select checked candidate
-    if: github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      actions: read
+    if: github.actor_id != '49699333' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -67,10 +69,10 @@ jobs:
     # hands the token to bot-triggered runs in order to analyze dependency
     # bumps. Not worth it.
     if: >-
-      !cancelled() && github.actor != 'dependabot[bot]'
+      !cancelled() && github.actor_id != '49699333'
       && (github.event_name != 'workflow_run'
           || (github.event.workflow_run.conclusion == 'success'
-              && github.event.workflow_run.head_repository.full_name == github.repository))
+              && github.event.workflow_run.head_repository.id == github.repository_id))
       && (github.event_name == 'pull_request' || github.event_name == 'workflow_run'
           || needs.candidate.outputs.reused != 'true')
 
@@ -160,10 +162,10 @@ jobs:
   analysis:
     name: Build and analyze
     if: >-
-      always() && !cancelled() && github.actor != 'dependabot[bot]'
+      always() && !cancelled() && github.actor_id != '49699333'
       && (github.event_name != 'workflow_run'
           || (github.event.workflow_run.conclusion == 'success'
-              && github.event.workflow_run.head_repository.full_name == github.repository))
+              && github.event.workflow_run.head_repository.id == github.repository_id))
     needs: [candidate, full-analysis]
     runs-on: ubuntu-latest
     timeout-minutes: 3

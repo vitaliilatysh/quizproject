@@ -18,7 +18,7 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertIn("--repo \"${GITHUB_REPOSITORY}\" --branch master", gate)
         self.assertIn('--sha "${DEPLOY_SHA}" --image-sha "${IMAGE_SHA}"', gate)
         self.assertIn('--image-digest "${DIGEST_REF##*@}"', gate)
-        self.assertIn('--signatures "$RUNNER_TEMP/verified-signatures.json"', gate)
+        self.assertIn('> "$RUNNER_TEMP/verified-signatures.json"', workflow)
         self.assertEqual(["ci.yml","sonarqube.yml","container.yml"], re.findall(r"--workflow (\S+)", gate))
         self.assertIn("  actions: read\n", workflow)
         self.assertLess(workflow.index("Verify the image signature"), workflow.index(gate))

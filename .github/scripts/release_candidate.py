@@ -8,7 +8,8 @@ import re
 import urllib.parse
 import urllib.request
 
-WORKFLOWS = ("ci.yml", "sonarqube.yml", "container.yml")
+CONTAINER_WORKFLOW = "container.yml"
+WORKFLOWS = ("ci.yml", "sonarqube.yml", CONTAINER_WORKFLOW)
 MAX_AGE_SECONDS = 6 * 60 * 60
 CONTROLS = {
     ".github", "deploy", "Dockerfile", ".dockerignore", ".gitattributes", ".gitmodules",
@@ -41,9 +42,14 @@ def api(repo, resource, **query):
         return json.load(response)
 
 
-def inputs(repo, branch, sha):
+def context(repo, branch):
     require(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo), "Invalid repository")
     require(re.fullmatch(r"[A-Za-z0-9_./-]+", branch), "Invalid branch")
+    require(all(part not in ("", ".", "..") for part in branch.split("/")), "Invalid branch path")
+
+
+def inputs(repo, branch, sha):
+    context(repo, branch)
     require(isinstance(sha, str) and SHA.fullmatch(sha), "Invalid source SHA")
 
 
@@ -62,7 +68,7 @@ def controls(repo, tree, fetch):
             for item in record["tree"] if item["path"] in CONTROLS}
 
 
-def latest_run(repo, workflow, head, head_branch, fetch, now):
+def latest_run(repo, repository_id, workflow, head, head_branch, fetch, now):
     record = fetch(repo, f"actions/workflows/{workflow}/runs",
                    head_sha=head, event="pull_request", per_page=100)
     rows = [run for run in record["workflow_runs"]
@@ -70,7 +76,8 @@ def latest_run(repo, workflow, head, head_branch, fetch, now):
             and run["event"] == "pull_request"
             and run["path"] == f".github/workflows/{workflow}"
             and (run.get("head_repository") or {}).get("full_name") == repo
-            and (run.get("repository") or {}).get("full_name") == repo]
+            and (run.get("repository") or {}).get("full_name") == repo
+            and run["repository"]["id"] == run["head_repository"]["id"] == repository_id]
     require(rows, "Missing candidate workflow")
     run = max(rows, key=lambda item: item["id"])
     require(run["status"] == "completed" and run["conclusion"] == "success",
@@ -97,7 +104,9 @@ def artifacts(repo, run, prefix, fetch):
 
 
 def proof_for_pr(repo, number, branch, fetch=api, now=None):
+    context(repo, branch)
     require(isinstance(number, int) and number > 0, "Invalid pull request")
+    repository_id = fetch(repo, "")["id"]
     pr = fetch(repo, f"pulls/{number}")
     require(pr["base"]["ref"] == branch and pr["base"]["repo"]["full_name"] == repo
             and (pr["head"].get("repo") or {}).get("full_name") == repo,
@@ -105,9 +114,9 @@ def proof_for_pr(repo, number, branch, fetch=api, now=None):
     head = pr["head"]["sha"]
     inputs(repo, branch, head)
     now = now or datetime.now(timezone.utc)
-    runs = {name: latest_run(repo, name, head, pr["head"]["ref"], fetch, now)
+    runs = {name: latest_run(repo, repository_id, name, head, pr["head"]["ref"], fetch, now)
             for name in WORKFLOWS}
-    archive = artifacts(repo, runs["container.yml"], "release-image-", fetch)
+    archive = artifacts(repo, runs[CONTAINER_WORKFLOW], "release-image-", fetch)
     identity = ARCHIVE.fullmatch(archive["name"])
     require(identity, "Archive identity is missing")
     source, digest = identity.groups()
@@ -121,7 +130,7 @@ def proof_for_pr(repo, number, branch, fetch=api, now=None):
         "pr": number, "head_sha": head, "source_sha": source,
         "base_sha": parents[0]["sha"], "source_tree": source_commit["commit"]["tree"]["sha"],
         "image_digest": "sha256:" + digest, "artifact_id": archive["id"],
-        "run_id": runs["container.yml"]["id"],
+        "run_id": runs[CONTAINER_WORKFLOW]["id"],
     }
 
 

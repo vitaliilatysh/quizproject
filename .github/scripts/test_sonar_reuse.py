@@ -32,7 +32,8 @@ class SonarReuseTest(unittest.TestCase):
     def test_reporting_cannot_cancel_or_approve_the_release_gate(self):
         self.assertIn("github.event_name == 'workflow_run' && 'report' || 'gate'", self.workflow)
         self.assertIn('workflows: ["Deploy to DigitalOcean"]', self.workflow)
-        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", self.workflow)
+        self.assertIn("github.event.workflow_run.head_repository.id == github.repository_id", self.workflow)
+        self.assertIn("github.actor_id != '49699333'", self.workflow)
         self.assertIn("name: checked-sonar-${{ github.sha }}", self.workflow)
         release = (ROOT / ".github/scripts/verify_release.py").read_text()
         self.assertIn('RELEASE_EVENTS = ("push", "workflow_dispatch")', release)

@@ -13,7 +13,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: container-${{ github.workflow }}-${{ github.ref }}
@@ -26,6 +25,9 @@ env:
 jobs:
   candidate:
     name: Select checked candidate
+    permissions:
+      contents: read
+      actions: read
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -269,6 +271,9 @@ jobs:
 
   validate-archive:
     name: Validate release archive promotion
+    permissions:
+      contents: read
+      actions: read
     if: >-
       always() && !cancelled()
       && (github.event_name == 'pull_request' || github.ref != 'refs/heads/master')

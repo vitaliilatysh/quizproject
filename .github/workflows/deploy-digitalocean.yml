@@ -165,7 +165,7 @@ jobs:
           python3 .github/scripts/verify_release.py \
             --repo "${GITHUB_REPOSITORY}" --branch master \
             --sha "${DEPLOY_SHA}" --image-sha "${IMAGE_SHA}" \
-            --image-digest "${DIGEST_REF##*@}" --signatures "$RUNNER_TEMP/verified-signatures.json" \
+            --image-digest "${DIGEST_REF##*@}" \
             --wait-seconds 1500 \
             --workflow ci.yml --workflow sonarqube.yml --workflow container.yml
 

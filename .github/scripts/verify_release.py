@@ -3,7 +3,9 @@ import argparse
 import itertools
 import json
 import os
+from pathlib import Path
 import re
+import stat
 import time
 import urllib.parse
 import urllib.request
@@ -96,6 +98,16 @@ def image_release(repo, branch, source_sha, digest, signatures, fetch=api):
     require(comparison["status"] in ("ahead", "identical"), "Image release is outside the branch")
     return release_sha
 
+
+def verified_signatures():
+    """The deployment writes this fixed file; CLI arguments cannot choose it."""
+    directory = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    require(directory.is_dir(), "Invalid runner temporary directory")
+    descriptor = os.open(directory / "verified-signatures.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, encoding="utf-8") as source:
+        require(stat.S_ISREG(os.fstat(source.fileno()).st_mode), "Verified signatures must be a regular file")
+        return json.load(source)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True)
@@ -105,14 +117,12 @@ def main():
     parser.add_argument("--wait-seconds", type=int, default=300)
     parser.add_argument("--image-sha")
     parser.add_argument("--image-digest")
-    parser.add_argument("--signatures")
     args = parser.parse_args()
-    if any((args.image_sha, args.image_digest, args.signatures)):
-        if not all((args.image_sha, args.image_digest, args.signatures)):
-            parser.error("image-sha, image-digest and verified signatures are required together")
-        with open(args.signatures, encoding="utf-8") as source:
-            release = image_release(args.repo, args.branch, args.image_sha,
-                                    args.image_digest, json.load(source))
+    if any((args.image_sha, args.image_digest)):
+        if not all((args.image_sha, args.image_digest)):
+            parser.error("image-sha and image-digest are required together")
+        release = image_release(args.repo, args.branch, args.image_sha,
+                                args.image_digest, verified_signatures())
         args.sha.append(release)
     verify(args.repo, args.sha, args.branch, args.workflow, args.wait_seconds)
 
