@@ -5,6 +5,11 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      force_full:
+        description: Build and verify a fresh image instead of reusing a candidate
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,10 +23,36 @@ env:
   TEST_IMAGE: quizproject-api:test
 
 jobs:
+  candidate:
+    name: Select checked candidate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      reused: ${{ steps.select.outputs.reused }}
+      source_sha: ${{ steps.select.outputs.source_sha }}
+      image_digest: ${{ steps.select.outputs.image_digest }}
+      artifact_id: ${{ steps.select.outputs.artifact_id }}
+      run_id: ${{ steps.select.outputs.run_id }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select candidate
+        id: select
+        uses: ./.github/actions/select-release-candidate
+        with:
+          force-full: ${{ inputs.force_full || false }}
+
   # Prepare the archive while smoke/security checks run. Registry write and
   # OIDC permissions belong only to the publish job after both have passed.
   prepare:
     name: Prepare release image
+    needs: candidate
+    if: "!cancelled() && (github.event_name == 'pull_request' || needs.candidate.outputs.reused != 'true')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -56,11 +87,20 @@ jobs:
           provenance: mode=max
           sbom: true
 
+      - name: Bind archive identity
+        id: identity
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "name=release-image-$GITHUB_SHA-${IMAGE_DIGEST#sha256:}" >> "$GITHUB_OUTPUT"
+
       - name: Upload release archive
         id: archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-image
+          name: ${{ steps.identity.outputs.name }}
           path: ${{ runner.temp }}/release-image.tar
           if-no-files-found: error
           compression-level: 0
@@ -69,6 +109,8 @@ jobs:
 
   checks:
     name: Container smoke tests and security
+    needs: candidate
+    if: "!cancelled() && (github.event_name == 'pull_request' || needs.candidate.outputs.reused != 'true')"
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -230,8 +272,15 @@ jobs:
 
   validate-archive:
     name: Validate release archive promotion
-    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
-    needs: [checks, prepare]
+    permissions:
+      contents: read
+      actions: read
+    if: >-
+      always() && !cancelled()
+      && (github.event_name == 'pull_request' || github.ref != 'refs/heads/master')
+      && ((needs.checks.result == 'success' && needs.prepare.result == 'success')
+          || (needs.candidate.result == 'success' && needs.candidate.outputs.reused == 'true'))
+    needs: [candidate, checks, prepare]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -241,12 +290,13 @@ jobs:
       - name: Download prepared release image
         uses: ./.github/actions/download-release-image
         with:
-          artifact-id: ${{ needs.prepare.outputs.artifact_id }}
+          artifact-id: ${{ needs.candidate.outputs.artifact_id || needs.prepare.outputs.artifact_id }}
+          run-id: ${{ needs.candidate.outputs.run_id || github.run_id }}
 
       - name: Validate the archive and copy it with its digest intact
         env:
-          IMAGE_DIGEST: ${{ needs.prepare.outputs.image_digest }}
-          SOURCE_SHA: ${{ github.sha }}
+          IMAGE_DIGEST: ${{ needs.candidate.outputs.image_digest || needs.prepare.outputs.image_digest }}
+          SOURCE_SHA: ${{ needs.candidate.outputs.source_sha || github.sha }}
         run: bash .github/scripts/promote-image.sh validate
 
   # Keep the existing required check, including archive preparation and the
@@ -254,7 +304,7 @@ jobs:
   verify:
     name: Container, security and manifests
     if: always()
-    needs: [checks, prepare, validate-archive]
+    needs: [candidate, checks, prepare, validate-archive]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -263,9 +313,17 @@ jobs:
           CHECKS_RESULT: ${{ needs.checks.result }}
           PREPARE_RESULT: ${{ needs.prepare.result }}
           VALIDATION_RESULT: ${{ needs.validate-archive.result }}
+          CANDIDATE_RESULT: ${{ needs.candidate.result }}
+          REUSED: ${{ needs.candidate.outputs.reused }}
         run: |
-          test "$CHECKS_RESULT" = success
-          test "$PREPARE_RESULT" = success
+          if [[ "$REUSED" == true ]]; then
+            test "$CANDIDATE_RESULT" = success
+            test "$CHECKS_RESULT" = skipped
+            test "$PREPARE_RESULT" = skipped
+          else
+            test "$CHECKS_RESULT" = success
+            test "$PREPARE_RESULT" = success
+          fi
           if [[ "$GITHUB_REF" == refs/heads/master && "$GITHUB_EVENT_NAME" != pull_request ]]; then
             test "$VALIDATION_RESULT" = skipped
           else
@@ -280,15 +338,18 @@ jobs:
       always()
       && !cancelled()
       && needs.verify.result == 'success'
-      && needs.prepare.result == 'success'
+      && (needs.prepare.result == 'success'
+          || (needs.candidate.result == 'success' && needs.candidate.outputs.reused == 'true'))
       && github.event_name != 'pull_request'
       && github.ref == 'refs/heads/master'
-    needs: [verify, prepare]
+    needs: [verify, prepare, candidate]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
       packages: write
+      pull-requests: read
       # Keyless cosign signing exchanges this OIDC token for a short-lived
       # Fulcio certificate, so no signing key is stored anywhere.
       id-token: write
@@ -302,7 +363,8 @@ jobs:
       - name: Download prepared release image
         uses: ./.github/actions/download-release-image
         with:
-          artifact-id: ${{ needs.prepare.outputs.artifact_id }}
+          artifact-id: ${{ needs.candidate.outputs.artifact_id || needs.prepare.outputs.artifact_id }}
+          run-id: ${{ needs.candidate.outputs.run_id || github.run_id }}
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -311,10 +373,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Recheck candidate before publication
+        if: needs.candidate.outputs.reused == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ needs.candidate.outputs.run_id }}
+          CANDIDATE_ARTIFACT: ${{ needs.candidate.outputs.artifact_id }}
+          CANDIDATE_SOURCE: ${{ needs.candidate.outputs.source_sha }}
+          CANDIDATE_DIGEST: ${{ needs.candidate.outputs.image_digest }}
+        run: >-
+          python3 -B .github/scripts/release_candidate.py --repo "$GITHUB_REPOSITORY"
+          --branch "$GITHUB_REF_NAME" --sha "$GITHUB_SHA"
+          --require-run "$CANDIDATE_RUN" --require-artifact "$CANDIDATE_ARTIFACT"
+          --require-source "$CANDIDATE_SOURCE" --require-digest "$CANDIDATE_DIGEST"
+
       - name: Publish the prepared image with its digest intact
         env:
-          IMAGE_DIGEST: ${{ needs.prepare.outputs.image_digest }}
-          SOURCE_SHA: ${{ github.sha }}
+          IMAGE_DIGEST: ${{ needs.candidate.outputs.image_digest || needs.prepare.outputs.image_digest }}
+          SOURCE_SHA: ${{ needs.candidate.outputs.source_sha || github.sha }}
+          RELEASE_SHA: ${{ github.sha }}
         run: bash .github/scripts/promote-image.sh publish
 
       # The image already carried an SBOM and build provenance, but nothing
@@ -325,15 +402,18 @@ jobs:
       - name: Sign the published image
         shell: bash
         env:
-          IMAGE_DIGEST: ${{ needs.prepare.outputs.image_digest }}
-        run: cosign sign --yes "${IMAGE_NAME}@${IMAGE_DIGEST}"
+          IMAGE_DIGEST: ${{ needs.candidate.outputs.image_digest || needs.prepare.outputs.image_digest }}
+          SOURCE_SHA: ${{ needs.candidate.outputs.source_sha || github.sha }}
+        run: |
+          cosign sign --yes -a "release_sha=$GITHUB_SHA" -a "source_sha=$SOURCE_SHA" \
+            -a "source_tree=$(git rev-parse HEAD^{tree})" "${IMAGE_NAME}@${IMAGE_DIGEST}"
 
       - name: Verify the signature
         shell: bash
         env:
-          IMAGE_DIGEST: ${{ needs.prepare.outputs.image_digest }}
+          IMAGE_DIGEST: ${{ needs.candidate.outputs.image_digest || needs.prepare.outputs.image_digest }}
         run: |
-          cosign verify \
+          cosign verify -a "release_sha=$GITHUB_SHA" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp \
               "^https://github.com/${{ github.repository }}/\.github/workflows/container\.yml@" \

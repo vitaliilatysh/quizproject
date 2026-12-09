@@ -153,7 +153,7 @@ jobs:
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp \
               '^https://github.com/vitaliilatysh/quizproject/\.github/workflows/container\.yml@refs/heads/master$' \
-            "${DIGEST_REF}" > /dev/null
+            "${DIGEST_REF}" > "$RUNNER_TEMP/verified-signatures.json"
 
       - name: Require successful checks before production
         if: env.DEPLOY_ENV == 'production'
@@ -164,7 +164,8 @@ jobs:
           IMAGE_SHA="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${DIGEST_REF}")"
           python3 .github/scripts/verify_release.py \
             --repo "${GITHUB_REPOSITORY}" --branch master \
-            --sha "${IMAGE_SHA}" --sha "${DEPLOY_SHA}" \
+            --sha "${DEPLOY_SHA}" --image-sha "${IMAGE_SHA}" \
+            --image-digest "${DIGEST_REF##*@}" \
             --wait-seconds 1500 \
             --workflow ci.yml --workflow sonarqube.yml --workflow container.yml
 

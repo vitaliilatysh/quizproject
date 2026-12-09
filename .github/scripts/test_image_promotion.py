@@ -95,12 +95,18 @@ class ImagePromotionTest(unittest.TestCase):
                 self.assertEqual(f"docker://{IMAGE}:master", self.copies[1][-1])
                 self.assertIn(str(self.root / "docker/config.json"), self.copies[0])
 
+    def test_equivalent_release_uses_final_tag_and_keeps_the_checked_source_label(self):
+        final = "b" * 40
+        self.assertEqual(0, self.execute("publish", RELEASE_SHA=final))
+        self.assertEqual(f"docker://{IMAGE}:sha-{final}", self.copies[0][-1])
+
     def test_untrusted_context_or_invalid_identity_cannot_touch_the_registry(self):
         for changes in (
             {"GITHUB_REF": "refs/heads/feature"}, {"GITHUB_EVENT_NAME": "pull_request"},
             {"GITHUB_EVENT_NAME": "pull_request_target"}, {"GITHUB_EVENT_NAME": "schedule"},
             {"IMAGE_NAME": "ghcr.io/other/repo"}, {"SOURCE_SHA": "master"},
             {"IMAGE_DIGEST": "sha256:invalid"},
+            {"RELEASE_SHA": "master"},
         ):
             with self.subTest(changes=changes):
                 self.assertNotEqual(0, self.execute("publish", **changes))
@@ -144,15 +150,16 @@ class ContainerGateTest(unittest.TestCase):
         env = {**os.environ, "CHECKS_RESULT": "success", "PREPARE_RESULT": "success",
                "VALIDATION_RESULT": "success", "GITHUB_REF": "refs/pull/1/merge",
                "GITHUB_EVENT_NAME": "pull_request", **changes}
+        env = {"REUSED": "false", "CANDIDATE_RESULT": "skipped", **env}
         return subprocess.run(["bash", "-euo", "pipefail", "-c", self.script], env=env,
                               capture_output=True, timeout=5).returncode
 
     def test_required_check_covers_preparation_and_pr_promotion(self):
         self.assertIn("if: always()", self.gate)
-        self.assertIn("needs: [checks, prepare, validate-archive]", self.gate)
+        self.assertIn("needs: [candidate, checks, prepare, validate-archive]", self.gate)
         self.assertIn("name: Container, security and manifests", self.gate)
         publish = self.workflow.split("\n  publish:\n", 1)[1]
-        self.assertIn("needs: [verify, prepare]", publish)
+        self.assertIn("needs: [verify, prepare, candidate]", publish)
         self.assertIn("always()", publish)
         self.assertIn("!cancelled()", publish)
         self.assertIn("needs.verify.result == 'success'", publish)
@@ -175,6 +182,16 @@ class ContainerGateTest(unittest.TestCase):
                           "VALIDATION_RESULT": "skipped"}
                 self.assertEqual(0, self.execute(**master))
                 self.assertNotEqual(0, self.execute(**master, PREPARE_RESULT="failure"))
+
+    def test_reuse_requires_proof_success_and_intentionally_skipped_build_jobs(self):
+        reused = {"REUSED": "true", "CANDIDATE_RESULT": "success", "CHECKS_RESULT": "skipped",
+                  "PREPARE_RESULT": "skipped", "VALIDATION_RESULT": "skipped",
+                  "GITHUB_REF": "refs/heads/master", "GITHUB_EVENT_NAME": "push"}
+        self.assertEqual(0, self.execute(**reused))
+        for key in ("CANDIDATE_RESULT", "CHECKS_RESULT", "PREPARE_RESULT"):
+            with self.subTest(key=key):
+                changed = {**reused, key: "failure"}
+                self.assertNotEqual(0, self.execute(**changed))
 
 
 if __name__ == "__main__":

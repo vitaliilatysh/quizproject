@@ -7,45 +7,87 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
+    inputs:
+      force_full:
+        description: Run a full analysis instead of reusing a checked candidate
+        type: boolean
+        default: false
+  # Refresh the main-branch dashboard after deployment. This reporting run is
+  # not a release check; pre-merge Sonar already checked the reused code.
+  workflow_run:
+    workflows: ["Deploy to DigitalOcean"]
+    types: [completed]
+    branches: [master]
 
 permissions:
   contents: read
 
 concurrency:
-  group: sonar-${{ github.workflow }}-${{ github.ref }}
+  group: sonar-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_run' && 'report' || 'gate' }}
   cancel-in-progress: true
 
 jobs:
-  analysis:
-    name: Build and analyze
+  candidate:
+    name: Select checked candidate
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Dependabot pull requests run with a restricted token and are not given
-    # repository secrets, so SONAR_TOKEN is empty and `sonar` fails with
-    # "Not authorized or project not found" on every bump — including ones
-    # that change no dependency at all, which is why the upload-artifact bump
-    # failed here too.
-    #
-    # Skipping the whole job rather than muting the failing step: this workflow
-    # exists to run SonarCloud analysis, and without a token there is no
-    # analysis to run. The coverage gate is not lost with it — ci.yml runs
-    # `check`, which depends on jacocoTestCoverageVerification, on
-    # every pull request including these. Keeping the job alive just to run
-    # tests again would duplicate that, which is the same waste removed from
-    # this file when integrationTest was dropped.
-    #
-    # The alternative is storing SONAR_TOKEN as a Dependabot secret, which
-    # hands the token to bot-triggered runs in order to analyze dependency
-    # bumps. Not worth it.
-    if: github.actor != 'dependabot[bot]'
-
+    timeout-minutes: 5
+    outputs:
+      reused: ${{ steps.select.outputs.reused }}
     steps:
       - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select candidate
+        id: select
+        uses: ./.github/actions/select-release-candidate
+        with:
+          force-full: ${{ inputs.force_full || false }}
+
+  full-analysis:
+    name: Run Sonar analysis
+    needs: candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A token is required for every analysis. A same-repository Dependabot PR
+    # without secrets may skip analysis, but never uploads a checked marker.
+    if: >-
+      !cancelled()
+      && (github.event_name != 'workflow_run'
+          || (github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.head_repository.id == github.repository_id))
+      && (github.event_name == 'pull_request' || github.event_name == 'workflow_run'
+          || needs.candidate.outputs.reused != 'true')
+
+    steps:
+      - name: Detect Sonar access
+        id: access
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [[ -n "$SONAR_TOKEN" ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]] && jq -e '
+            .pull_request.user.id == 49699333
+            and .pull_request.head.repo.id == .repository.id
+          ' "$GITHUB_EVENT_PATH" > /dev/null; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Dependabot PR has no Sonar token; no checked marker is issued."
+          else
+            echo "::error::SONAR_TOKEN is required for this analysis."
+            exit 1
+          fi
+      - name: Check out repository
+        if: steps.access.outputs.available == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Java and Gradle
+        if: steps.access.outputs.available == 'true'
         uses: ./.github/actions/setup-java-gradle
 
       # See ci.yml: the committed lockfiles are enforced by the build itself.
@@ -57,16 +99,18 @@ jobs:
       # it here spun up a second MySQL + Redis Testcontainers stack per pull
       # request for no analysis benefit; ci.yml still runs it.
       - name: Test and collect coverage
+        if: steps.access.outputs.available == 'true'
         run: ./gradlew clean test jacocoTestReport --no-daemon
 
       - name: Upload coverage diagnostics
-        if: always()
+        if: always() && steps.access.outputs.available == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-report
           path: build/reports/jacoco/test
 
       - name: Report uncovered lines
+        if: steps.access.outputs.available == 'true'
         run: |
           python3 - <<'PY'
           import pathlib
@@ -93,6 +137,7 @@ jobs:
       # otherwise delete the report. The venv is because the runner's system
       # Python is externally managed (PEP 668) and pip refuses to install there.
       - name: Measure deployment and release-gate coverage
+        if: steps.access.outputs.available == 'true'
         env:
           COVERAGE_FILE: ${{ runner.temp }}/.coverage
         run: |
@@ -106,6 +151,43 @@ jobs:
           "$RUNNER_TEMP/coverage-venv/bin/python" -m coverage xml -o build/python-coverage.xml
 
       - name: Verify coverage and analyze
+        if: steps.access.outputs.available == 'true'
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: ./gradlew jacocoTestCoverageVerification sonar --no-daemon
+
+      - name: Record checked PR source
+        if: github.event_name == 'pull_request' && success() && steps.access.outputs.available == 'true'
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/checked-source.txt"
+      - name: Upload checked PR source
+        if: github.event_name == 'pull_request' && success() && steps.access.outputs.available == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-sonar-${{ github.sha }}
+          path: ${{ runner.temp }}/checked-source.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  analysis:
+    name: Build and analyze
+    if: >-
+      always() && !cancelled()
+      && (github.event_name != 'workflow_run'
+          || (github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.head_repository.id == github.repository_id))
+    needs: [candidate, full-analysis]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require checked code or a complete analysis
+        env:
+          CANDIDATE_RESULT: ${{ needs.candidate.result }}
+          REUSED: ${{ needs.candidate.outputs.reused }}
+          ANALYSIS_RESULT: ${{ needs.full-analysis.result }}
+        run: |
+          if [[ "$REUSED" == true ]]; then
+            test "$CANDIDATE_RESULT" = success
+            test "$ANALYSIS_RESULT" = skipped
+          else
+            test "$ANALYSIS_RESULT" = success
+          fi

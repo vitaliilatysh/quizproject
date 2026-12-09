@@ -1,0 +1,41 @@
+name: Select checked release candidate
+description: Reuse a fully checked equivalent squash candidate or select full CI.
+inputs:
+  force-full:
+    description: Run the full pipeline even when a reusable candidate exists
+    default: 'false'
+outputs:
+  reused:
+    description: Whether the checked candidate can replace a full run
+    value: ${{ steps.candidate.outputs.reused }}
+  source_sha:
+    description: Executed PR merge commit
+    value: ${{ steps.candidate.outputs.source_sha }}
+  source_tree:
+    description: Checked repository tree
+    value: ${{ steps.candidate.outputs.source_tree }}
+  image_digest:
+    description: Prepared OCI index digest
+    value: ${{ steps.candidate.outputs.image_digest }}
+  artifact_id:
+    description: Immutable archive artifact ID
+    value: ${{ steps.candidate.outputs.artifact_id }}
+  run_id:
+    description: Source container workflow run ID
+    value: ${{ steps.candidate.outputs.run_id }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve checked candidate
+      id: candidate
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FORCE_FULL: ${{ inputs.force-full }}
+      run: |
+        if [[ "$FORCE_FULL" == true ]]; then
+          echo 'reused=false' >> "$GITHUB_OUTPUT"
+        else
+          python3 -B .github/scripts/release_candidate.py \
+            --repo "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME" --sha "$GITHUB_SHA"
+        fi

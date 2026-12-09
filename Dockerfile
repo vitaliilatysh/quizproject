@@ -26,7 +26,10 @@ FROM eclipse-temurin:25-jre-noble
 LABEL org.opencontainers.image.source="https://github.com/vitaliilatysh/quizproject"
 
 # Apply Ubuntu security fixes in the runtime layer before dropping privileges.
-RUN apt-get update \
+# Bump this value to refresh the cached upgrade layer when Trivy finds an OS fix.
+ARG RUNTIME_SECURITY_REFRESH=2026-12-09
+RUN test -n "$RUNTIME_SECURITY_REFRESH" \
+    && apt-get update \
     && apt-get upgrade --yes --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 quiz \

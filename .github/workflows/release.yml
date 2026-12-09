@@ -24,6 +24,10 @@ on:
         description: "Release notes in Markdown (empty: GitHub-generated notes)"
         required: false
         type: string
+      candidate_pr:
+        description: "Read-only candidate inspection: PR number (version is ignored)"
+        required: false
+        type: string
 
 permissions: {}
 
@@ -32,9 +36,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  inspect:
+    name: Inspect checked release candidate
+    if: inputs.candidate_pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Check out selected ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Inspect candidate without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_PR: ${{ inputs.candidate_pr }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: >-
+          python3 -B .github/scripts/release_candidate.py --repo "$GITHUB_REPOSITORY"
+          --branch "$BASE_BRANCH" --inspect-pr "$CANDIDATE_PR"
+
   publish:
     name: Publish GitHub release
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && inputs.candidate_pr == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
