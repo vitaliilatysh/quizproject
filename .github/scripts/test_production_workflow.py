@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class ProductionWorkflowTest(unittest.TestCase):
     def test_signature_policy_accepts_main_and_historical_master_only(self):
         workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text()
-        patterns = re.findall(r"'([^'\n]+container\\\.yml@[^'\n]+)'", workflow)
+        patterns = [line.split("'")[1] for line in workflow.splitlines()
+                    if line.strip().startswith("'^https://github.com/vitaliilatysh/quizproject/")]
         self.assertEqual(2, len(patterns))
         identity = "https://github.com/vitaliilatysh/quizproject/.github/workflows/container.yml@refs/heads/"
         for pattern in patterns:

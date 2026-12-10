@@ -20,11 +20,11 @@ LEGACY_MASTER_BASE = "eac404a5e2f85a0a29764a0334a70a51f6ff288f"
 
 def release_branches(repo, sha, branch, fetch=api):
     if repo != "vitaliilatysh/quizproject" or branch != "main":
-        return (branch,)
+        return [branch]
     comparison = fetch(repo, f"compare/{sha}...{LEGACY_MASTER_BASE}")
     if comparison["status"] in ("ahead", "identical"):
-        return (branch, "master")
-    return (branch,)
+        return [branch, "master"]
+    return [branch]
 
 
 def verdict(runs, sha, branch, repo):

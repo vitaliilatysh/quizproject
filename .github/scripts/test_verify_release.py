@@ -24,12 +24,12 @@ class ReleaseGateTest(unittest.TestCase):
         for status in ("ahead", "identical", "behind", "diverged"):
             with self.subTest(status=status):
                 fetch = mock.Mock(return_value={"status": status})
-                expected = ("main", "master") if status in ("ahead", "identical") else ("main",)
+                expected = ["main", "master"] if status in ("ahead", "identical") else ["main"]
                 self.assertEqual(expected, verify_release.release_branches(repo, SHA, "main", fetch))
                 fetch.assert_called_once_with(repo, f"compare/{SHA}...{verify_release.LEGACY_MASTER_BASE}")
         fetch = mock.Mock()
-        self.assertEqual(("main",), verify_release.release_branches(REPO, SHA, "main", fetch))
-        self.assertEqual(("feature",), verify_release.release_branches(repo, SHA, "feature", fetch))
+        self.assertEqual(["main"], verify_release.release_branches(REPO, SHA, "main", fetch))
+        self.assertEqual(["feature"], verify_release.release_branches(repo, SHA, "feature", fetch))
         fetch.assert_not_called()
 
     def test_legacy_history_keeps_latest_failure_and_exact_source_policy(self):
@@ -43,9 +43,9 @@ class ReleaseGateTest(unittest.TestCase):
             rows = [*fetch(repo, "ci.yml", SHA, "master"),
                     run(id=2, head_repository={"full_name": repo}, conclusion="failure")]
             self.assertEqual("failure", verdict(rows, SHA, ("main", "master"), repo))
-        with mock.patch.object(verify_release, "release_branches", return_value=("main",)):
-            with self.assertRaises(RuntimeError):
-                verify(repo, [SHA], "main", ["ci.yml"], 0, fetch=fetch)
+        with mock.patch.object(verify_release, "release_branches", return_value=("main",)), \
+                self.assertRaises(RuntimeError):
+            verify(repo, [SHA], "main", ["ci.yml"], 0, fetch=fetch)
 
     def test_only_exact_commit_default_branch_and_own_repository_count(self):
         for changes in ({"head_sha": "b" * 40}, {"head_branch": "other"},
