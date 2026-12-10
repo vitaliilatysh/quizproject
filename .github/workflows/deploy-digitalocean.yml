@@ -4,7 +4,7 @@ on:
   workflow_run:
     workflows: ["Backend container delivery"]
     types: [completed]
-    branches: [master]
+    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -60,12 +60,12 @@ jobs:
             echo "sha=${DEPLOY_SHA}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          HEAD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/master" --jq .sha)"
+          HEAD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
           if [ "${HEAD_SHA}" = "${DEPLOY_SHA}" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
             echo "sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::master moved on to ${HEAD_SHA}; its own run deploys it."
+            echo "::notice::main moved on to ${HEAD_SHA}; its own run deploys it."
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -152,7 +152,7 @@ jobs:
           cosign verify \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp \
-              '^https://github.com/vitaliilatysh/quizproject/\.github/workflows/container\.yml@refs/heads/master$' \
+              '^https://github.com/vitaliilatysh/quizproject/\.github/workflows/container\.yml@refs/heads/(main|master)$' \
             "${DIGEST_REF}" > "$RUNNER_TEMP/verified-signatures.json"
 
       - name: Require successful checks before production
@@ -163,7 +163,7 @@ jobs:
         run: |
           IMAGE_SHA="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${DIGEST_REF}")"
           python3 .github/scripts/verify_release.py \
-            --repo "${GITHUB_REPOSITORY}" --branch master \
+            --repo "${GITHUB_REPOSITORY}" --branch main \
             --sha "${DEPLOY_SHA}" --image-sha "${IMAGE_SHA}" \
             --image-digest "${DIGEST_REF##*@}" \
             --wait-seconds 1500 \
@@ -172,7 +172,7 @@ jobs:
       # Checked again here: the branch may have moved while this run waited in
       # the queue or at the release gate, and an older run must not roll
       # production back after a newer one. An automatic run only
-      # ships the commit that is still the head of master; the newer commit's
+      # ships the commit that is still the head of main; the newer commit's
       # own run deploys it. Manual dispatches (including rollbacks) are exempt.
       - name: Skip automatic deploys of superseded commits
         if: github.event_name == 'workflow_run'
@@ -180,9 +180,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          HEAD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/master" --jq .sha)"
+          HEAD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
           if [ "${HEAD_SHA}" != "${DEPLOY_SHA}" ]; then
-            echo "::notice::master moved on to ${HEAD_SHA}; its own run deploys it."
+            echo "::notice::main moved on to ${HEAD_SHA}; its own run deploys it."
             echo "SUPERSEDED_BY=${HEAD_SHA}" >> "$GITHUB_ENV"
           fi
 
@@ -253,7 +253,7 @@ jobs:
           cosign verify \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp \
-              '^https://github.com/vitaliilatysh/quizproject/\.github/workflows/container\.yml@refs/heads/master$' \
+              '^https://github.com/vitaliilatysh/quizproject/\.github/workflows/container\.yml@refs/heads/(main|master)$' \
             "${PREVIOUS_REF}" > /dev/null
           echo "::error::Production is unhealthy after the rollout; restoring ${PREVIOUS_REF}."
           bash deploy/digitalocean/ship.sh backend "$DEPLOY_ENV" "$PREVIOUS_REF" \

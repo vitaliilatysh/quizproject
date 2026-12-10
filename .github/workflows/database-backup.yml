@@ -5,7 +5,7 @@ on:
     - cron: '20 2 * * *'
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - .github/workflows/database-backup.yml
       - .github/actions/setup-age/**
@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   backup:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/main'
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 20

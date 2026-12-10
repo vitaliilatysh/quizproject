@@ -36,7 +36,7 @@ class Response:
 
 class MonitorTest(unittest.TestCase):
     def setUp(self):
-        self.run = {"id": 42, "head_branch": "master", "event": "schedule", "conclusion": "success",
+        self.run = {"id": 42, "head_branch": "main", "event": "schedule", "conclusion": "success",
                     "run_started_at": (NOW - datetime.timedelta(hours=1)).isoformat(), "run_attempt": 2,
                     "head_repository": {"full_name": REPO}}
         self.artifact = {"name": "production-db-42-2", "expired": False, "size_in_bytes": 200}
@@ -233,7 +233,7 @@ class IncidentTest(unittest.TestCase):
         backup = (ROOT / ".github/workflows/database-backup.yml").read_text()
         health = (ROOT / ".github/workflows/production-health.yml").read_text()
         for source in (backup, health):
-            self.assertIn("if: github.ref == 'refs/heads/master'", source)
+            self.assertIn("if: github.ref == 'refs/heads/main'", source)
             self.assertIn("environment: production", source)
             self.assertIn("group: production-maintenance", source)
             self.assertNotIn("pull_request:", source)

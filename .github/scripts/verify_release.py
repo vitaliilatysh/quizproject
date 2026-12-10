@@ -13,11 +13,24 @@ import urllib.request
 from release_candidate import api, commit, require
 
 RELEASE_EVENTS = ("push", "workflow_dispatch")
+# Historical release checks keep their original branch name after a rename.
+# Limit compatibility to commits already released before this migration.
+LEGACY_MASTER_BASE = "eac404a5e2f85a0a29764a0334a70a51f6ff288f"
+
+
+def release_branches(repo, sha, branch, fetch=api):
+    if repo != "vitaliilatysh/quizproject" or branch != "main":
+        return [branch]
+    comparison = fetch(repo, f"compare/{sha}...{LEGACY_MASTER_BASE}")
+    if comparison["status"] in ("ahead", "identical"):
+        return [branch, "master"]
+    return [branch]
 
 
 def verdict(runs, sha, branch, repo):
+    branches = (branch,) if isinstance(branch, str) else branch
     matching = [run for run in runs if run["head_sha"] == sha
-                and run["head_branch"] == branch and run["event"] in RELEASE_EVENTS
+                and run["head_branch"] in branches and run["event"] in RELEASE_EVENTS
                 and (run.get("head_repository") or {}).get("full_name") == repo]
     if not matching:
         return "pending"
@@ -48,10 +61,12 @@ def check_inputs(repo, shas):
     if not shas or any(not re.fullmatch(r"[0-9a-f]{40}", sha) for sha in shas):
         raise ValueError("A full image/manifest source commit SHA is required.")
 
-def pending_checks(repo, shas, branch, workflows, fetch):
+def pending_checks(repo, shas, branch, workflows, fetch, branch_choices=None):
     pending = []
     for sha, workflow in itertools.product(dict.fromkeys(shas), workflows):
-        state = verdict(fetch(repo, workflow, sha, branch), sha, branch, repo)
+        branches = branch_choices[sha] if branch_choices is not None else (branch,)
+        rows = list(itertools.chain.from_iterable(fetch(repo, workflow, sha, name) for name in branches))
+        state = verdict(rows, sha, branches, repo)
         label = f"{sha[:12]} / {workflow}"
         if state == "failure":
             raise RuntimeError(f"Production blocked: latest release check failed or was skipped: {label}")
@@ -62,8 +77,9 @@ def pending_checks(repo, shas, branch, workflows, fetch):
 def verify(repo, shas, branch, workflows, wait_seconds, fetch=fetch_runs, clock=time.monotonic, sleep=time.sleep):
     check_inputs(repo, shas)
     deadline = clock() + wait_seconds
+    branches = {sha: release_branches(repo, sha, branch) for sha in dict.fromkeys(shas)}
     while True:
-        pending = pending_checks(repo, shas, branch, workflows, fetch)
+        pending = pending_checks(repo, shas, branch, workflows, fetch, branches)
         if not pending:
             print("All required release workflows passed for the image and deployment manifests.")
             return

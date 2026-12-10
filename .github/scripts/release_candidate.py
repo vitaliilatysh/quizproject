@@ -134,7 +134,7 @@ def proof_for_pr(repo, number, branch, fetch=api, now=None):
     }
 
 
-def select(repo, sha, branch="master", fetch=api, now=None):
+def select(repo, sha, branch="main", fetch=api, now=None):
     inputs(repo, branch, sha)
     current = fetch(repo, "branches/" + urllib.parse.quote(branch, safe=""))
     require(current["commit"]["sha"] == sha, "Branch advanced")
@@ -159,7 +159,7 @@ def select(repo, sha, branch="master", fetch=api, now=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--branch", default="master")
+    parser.add_argument("--branch", default="main")
     parser.add_argument("--sha", default=os.environ.get("GITHUB_SHA", ""))
     parser.add_argument("--inspect-pr", type=int)
     parser.add_argument("--require-run", type=int)

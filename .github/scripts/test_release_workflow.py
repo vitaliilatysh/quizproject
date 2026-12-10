@@ -1,4 +1,4 @@
-"""Keep the release workflow publishing only checked master commits."""
+"""Keep the release workflow publishing only checked main commits."""
 from pathlib import Path
 import re
 import unittest
@@ -18,7 +18,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
     def test_only_manual_runs_from_the_default_branch(self):
         self.assertIn("on:\n  workflow_dispatch:\n", self.workflow)
         self.assertNotIn("pull_request", self.workflow)
-        self.assertIn("if: github.ref == 'refs/heads/master'", self.workflow)
+        self.assertIn("if: github.ref == 'refs/heads/main'", self.workflow)
 
     def test_write_access_is_scoped_to_the_job(self):
         self.assertIn("permissions: {}\n", self.workflow)
@@ -35,12 +35,12 @@ class ReleaseWorkflowTest(unittest.TestCase):
         validate = self.step("Validate the version and commit")
         self.assertIn('^v[0-9]+\\.[0-9]+\\.[0-9]+$', validate)
         self.assertIn('^[0-9a-f]{40}$', validate)
-        self.assertIn('compare/${RELEASE_SHA}...master', validate)
+        self.assertIn('compare/${RELEASE_SHA}...main', validate)
         self.assertIn("git/ref/tags/${VERSION}", validate)
 
     def test_release_checks_gate_the_release(self):
         gate = self.step("Require the release checks to have passed")
-        self.assertIn("--branch master", gate)
+        self.assertIn("--branch main", gate)
         self.assertIn('--sha "${RELEASE_SHA}"', gate)
         self.assertEqual(["ci.yml","sonarqube.yml","container.yml"], re.findall(r"--workflow (\S+)", gate))
         release = self.step("Create the release")

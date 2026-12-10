@@ -61,8 +61,8 @@ def check_backup(repo, token, now):
         raise ValueError("GitHub repository and token are required.")
     base = "https://api.github.com/repos/" + repo
     runs = json.loads(fetch(base + "/actions/workflows/database-backup.yml/runs"
-                           "?branch=master&status=completed&per_page=10", token))["workflow_runs"]
-    matches = [r for r in runs if r["head_branch"] == "master"
+                           "?branch=main&status=completed&per_page=10", token))["workflow_runs"]
+    matches = [r for r in runs if r["head_branch"] == "main"
                and r["event"] in ("push", "schedule", "workflow_dispatch")
                and (r.get("head_repository") or {}).get("full_name") == repo]
     if not matches:

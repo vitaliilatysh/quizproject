@@ -3,7 +3,7 @@ name: DigitalOcean preflight
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - .github/workflows/digitalocean-preflight.yml
       - deploy/digitalocean/preflight.py
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   inspect:
     name: Inspect existing DigitalOcean stack
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/main'
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 5

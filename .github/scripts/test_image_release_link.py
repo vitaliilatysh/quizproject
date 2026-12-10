@@ -22,18 +22,18 @@ def signature(**annotations):
 class ImageReleaseLinkTest(unittest.TestCase):
     def setUp(self):
         self.fixture = GithubFixture()
-        self.fixture.data[f"compare/{FINAL}...master"] = {"status": "identical"}
+        self.fixture.data[f"compare/{FINAL}...main"] = {"status": "identical"}
         self.signatures = [signature(release_sha=FINAL, source_sha=SOURCE, source_tree=TREE)]
 
     def resolve(self, signatures=None, source=SOURCE, digest=DIGEST):
-        return verify_release.image_release(REPO, "master", source, digest,
+        return verify_release.image_release(REPO, "main", source, digest,
                                             self.signatures if signatures is None else signatures,
                                             fetch=self.fixture.fetch)
 
     def test_verified_candidate_link_selects_the_final_release_sha(self):
         for status in ("identical", "ahead"):
             with self.subTest(status=status):
-                self.fixture.data[f"compare/{FINAL}...master"]["status"] = status
+                self.fixture.data[f"compare/{FINAL}...main"]["status"] = status
                 self.assertEqual(FINAL, self.resolve())
 
     def test_legacy_signatures_keep_the_old_exact_source_gate(self):
@@ -59,13 +59,13 @@ class ImageReleaseLinkTest(unittest.TestCase):
     def test_a_different_tree_or_unmerged_release_cannot_authorize_the_image(self):
         for target in (SOURCE, FINAL):
             fixture = GithubFixture()
-            fixture.data[f"compare/{FINAL}...master"] = {"status": "identical"}
+            fixture.data[f"compare/{FINAL}...main"] = {"status": "identical"}
             fixture.data[f"commits/{target}"]["commit"]["tree"]["sha"] = "9" * 40
             with self.subTest(target=target), self.assertRaises(Unavailable):
-                verify_release.image_release(REPO, "master", SOURCE, DIGEST, self.signatures,
+                verify_release.image_release(REPO, "main", SOURCE, DIGEST, self.signatures,
                                              fetch=fixture.fetch)
         for status in ("diverged", "behind"):
-            self.fixture.data[f"compare/{FINAL}...master"]["status"] = status
+            self.fixture.data[f"compare/{FINAL}...main"]["status"] = status
             with self.subTest(status=status), self.assertRaises(Unavailable):
                 self.resolve()
 
@@ -73,15 +73,15 @@ class ImageReleaseLinkTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "verified-signatures.json"
             path.write_text(json.dumps(self.signatures))
-            args = ["verify_release.py", "--repo", REPO, "--branch", "master", "--sha", HEAD,
+            args = ["verify_release.py", "--repo", REPO, "--branch", "main", "--sha", HEAD,
                     "--workflow", "ci.yml", "--image-sha", SOURCE, "--image-digest", DIGEST]
             with mock.patch("sys.argv", args), \
                     mock.patch.dict(os.environ, {"RUNNER_TEMP": directory}), \
                     mock.patch.object(verify_release, "image_release", return_value=FINAL) as linked, \
                     mock.patch.object(verify_release, "verify") as verified:
                 verify_release.main()
-            linked.assert_called_once_with(REPO, "master", SOURCE, DIGEST, self.signatures)
-            verified.assert_called_once_with(REPO, [HEAD, FINAL], "master", ["ci.yml"], 300)
+            linked.assert_called_once_with(REPO, "main", SOURCE, DIGEST, self.signatures)
+            verified.assert_called_once_with(REPO, [HEAD, FINAL], "main", ["ci.yml"], 300)
 
     def test_verified_signature_file_cannot_be_missing_or_redirected(self):
         with tempfile.TemporaryDirectory() as directory, \
@@ -103,7 +103,7 @@ class ImageReleaseLinkTest(unittest.TestCase):
 
     def test_partial_image_arguments_are_rejected(self):
         for option, value in (("--image-sha", SOURCE), ("--image-digest", DIGEST), ("--signatures", "file")):
-            args = ["verify_release.py", "--repo", REPO, "--branch", "master", "--sha", FINAL,
+            args = ["verify_release.py", "--repo", REPO, "--branch", "main", "--sha", FINAL,
                     "--workflow", "ci.yml", option, value]
             with mock.patch("sys.argv", args), contextlib.redirect_stderr(io.StringIO()), \
                     self.assertRaises(SystemExit):
