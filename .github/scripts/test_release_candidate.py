@@ -31,7 +31,7 @@ class GithubFixture:
                     for name in (".github", "deploy", "gradle")]
         self.data = {
             "": {"id": 10},
-            "branches/master": {"commit": {"sha": FINAL}},
+            "branches/main": {"commit": {"sha": FINAL}},
             f"commits/{FINAL}": commit(FINAL, TREE, [BASE]),
             f"commits/{BASE}": commit(BASE, BASE_TREE, ["0" * 40]),
             f"commits/{SOURCE}": commit(SOURCE, TREE, [BASE, HEAD]),
@@ -39,7 +39,7 @@ class GithubFixture:
             f"git/trees/{BASE_TREE}": {"tree": copy.deepcopy(controls)},
             f"commits/{FINAL}/pulls": [{"number": 7, "merge_commit_sha": FINAL}],
             "pulls/7": {"number": 7, "merged": True, "merge_commit_sha": FINAL,
-                        "base": {"ref": "master", "repo": {"full_name": REPO}},
+                        "base": {"ref": "main", "repo": {"full_name": REPO}},
                         "head": {"sha": HEAD, "ref": "feature/quiz", "repo": {"full_name": REPO}}},
         }
         for identifier, workflow, name in (
@@ -90,7 +90,7 @@ class CandidateTest(unittest.TestCase):
     def test_the_real_clock_can_validate_a_fresh_candidate(self):
         for workflow in candidate.WORKFLOWS:
             self.fixture.run(workflow)["created_at"] = datetime.now(timezone.utc).isoformat()
-        self.assertEqual(SOURCE, candidate.proof_for_pr(REPO, 7, "master", self.fixture.fetch)["source_sha"])
+        self.assertEqual(SOURCE, candidate.proof_for_pr(REPO, 7, "main", self.fixture.fetch)["source_sha"])
 
     def test_untrusted_or_different_run_context_cannot_supply_a_candidate(self):
         for changes in ({"head_sha": BASE}, {"head_branch": "other"}, {"event": "push"},
@@ -143,7 +143,7 @@ class CandidateTest(unittest.TestCase):
                     candidate.select(REPO, FINAL, fetch=fixture.fetch, now=NOW)
 
     def test_base_tree_merge_and_pr_identity_must_all_match(self):
-        cases = [lambda f: f.data["branches/master"]["commit"].update(sha=BASE),
+        cases = [lambda f: f.data["branches/main"]["commit"].update(sha=BASE),
                  lambda f: f.data[f"commits/{FINAL}"].update(parents=[]),
                  lambda f: f.data[f"commits/{FINAL}/pulls"].clear(),
                  lambda f: f.data[f"commits/{FINAL}/pulls"].append({"number": 8, "merge_commit_sha": FINAL}),
@@ -176,13 +176,13 @@ class CandidateTest(unittest.TestCase):
                     candidate.select(REPO, FINAL, fetch=fixture.fetch, now=NOW)
 
     def test_invalid_inputs_never_make_api_requests(self):
-        for repo, branch, sha in (("bad", "master", FINAL), (REPO, "bad branch", FINAL),
-                                  (REPO, "../master", FINAL), (REPO, "feature//quiz", FINAL),
-                                  (REPO, "master", None), (REPO, "master", "main")):
+        for repo, branch, sha in (("bad", "main", FINAL), (REPO, "bad branch", FINAL),
+                                  (REPO, "../main", FINAL), (REPO, "feature//quiz", FINAL),
+                                  (REPO, "main", None), (REPO, "main", "main")):
             with self.assertRaises(candidate.Unavailable):
                 candidate.select(repo, sha, branch, fetch=self.fixture.fetch, now=NOW)
         with self.assertRaises(candidate.Unavailable):
-            candidate.proof_for_pr(REPO, 0, "master", self.fixture.fetch, NOW)
+            candidate.proof_for_pr(REPO, 0, "main", self.fixture.fetch, NOW)
         self.assertEqual([], self.fixture.calls)
 
 
@@ -239,7 +239,7 @@ class CandidateCliTest(unittest.TestCase):
 
     def test_read_only_inspection_reports_policy_and_base_without_granting_reuse(self):
         fixture = GithubFixture()
-        proof = candidate.proof_for_pr(REPO, 7, "master", fixture.fetch, NOW)
+        proof = candidate.proof_for_pr(REPO, 7, "main", fixture.fetch, NOW)
         with mock.patch("sys.argv", ["release_candidate.py", "--repo", REPO, "--inspect-pr", "7"]), \
                 mock.patch.object(candidate, "proof_for_pr", return_value=proof), \
                 mock.patch.object(candidate, "api", fixture.fetch), contextlib.redirect_stdout(io.StringIO()) as out:

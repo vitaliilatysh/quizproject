@@ -1,8 +1,8 @@
 # MySQL backup and recovery
 
 The backend's **Production database backup** workflow takes a consistent logical
-snapshot at **02:20 UTC daily**, on relevant changes merged into `master`, or by
-manual dispatch from `master`. It retains encrypted GitHub Actions artifacts for
+snapshot at **02:20 UTC daily**, on relevant changes merged into `main`, or by
+manual dispatch from `main`. It retains encrypted GitHub Actions artifacts for
 **14 days**. Each successful run restores its own snapshot into a fresh, isolated
 MySQL and compares a canonical dump of every schema and row with the source.
 It then starts the API image recorded in that snapshot and exercises a student
@@ -34,7 +34,7 @@ in Actions logs. Keep old identities until all backups encrypted to them have
 expired when rotating the secret. Losing an identity makes its backups unusable.
 
 After merging and configuring the secret, run **Production database backup →
-Run workflow → master**. Require a successful restore step and a downloadable
+Run workflow → main**. Require a successful restore step and a downloadable
 `production-db-<run-id>-<attempt>` artifact, then run **Production health**.
 Until this first successful run, production backup coverage is not established.
 Environment protection rules apply to scheduled and manual runs alike; required

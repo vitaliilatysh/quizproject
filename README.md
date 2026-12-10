@@ -151,7 +151,7 @@ docker exec --env MYSQL_PWD=local-db-password quiz-mysql \
 ~~~
 
 Результат: `build/openapi/openapi.json`. Frontend CI порівнює цей експорт
-з актуального `master` зі своїм snapshot і згенерованими типами.
+з актуального `main` зі своїм snapshot і згенерованими типами.
 
 Залежності зафіксовані в кореневому `gradle.lockfile`.
 Після ручної зміни залежностей оновіть lockfile локально через
@@ -226,15 +226,15 @@ ID відповідей, їх правильність, знімки запит�
 
 | Workflow | Запуск | Перевірки / дія |
 | --- | --- | --- |
-| [CI](.github/workflows/ci.yml) | PR, push у `master`, вручну | Python-тести automation, Compose, unit/contract/integration-тести, покриття, JAR і OpenAPI artifact |
-| [SonarQube analysis](.github/workflows/sonarqube.yml) | PR, push у `master`, вручну | JaCoCo, покриття Python-скриптів, SonarCloud і блокувальний quality gate |
-| [Backend container delivery](.github/workflows/container.yml) | PR, push у `master`, вручну | Docker build, Trivy, smoke-тести MySQL/Redis і Compose; публікація образу з основної гілки |
+| [CI](.github/workflows/ci.yml) | PR, push у `main`, вручну | Python-тести automation, Compose, unit/contract/integration-тести, покриття, JAR і OpenAPI artifact |
+| [SonarQube analysis](.github/workflows/sonarqube.yml) | PR, push у `main`, вручну | JaCoCo, покриття Python-скриптів, SonarCloud і блокувальний quality gate |
+| [Backend container delivery](.github/workflows/container.yml) | PR, push у `main`, вручну | Docker build, Trivy, smoke-тести MySQL/Redis і Compose; публікація образу з основної гілки |
 | [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | Dependabot PR | вмикає рідний auto-merge GitHub для patch/minor-оновлень |
-| [DigitalOcean preflight](.github/workflows/digitalocean-preflight.yml) | вручну / зміни власних файлів у `master` | перевірка SSH і метаданих сервера |
-| [Prepare existing DigitalOcean deployment](.github/workflows/digitalocean-prepare.yml) | вручну / зміни власних файлів у `master` | підготовка наявного Compose-стека та резервної копії |
-| [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `master`; вручну для rollback | перевірка підпису й release gates, SSH rollout за digest |
-| [Publish release](.github/workflows/release.yml) | вручну з `master` (`version`, необов'язкові `sha`, `title`, `notes`) | GitHub-реліз із тегом на коміті `master`, лише якщо його release checks успішні й тег ще не існує |
-| [Production database backup](.github/workflows/database-backup.yml) | щодня о 02:20 UTC, зміни backup у `master`, вручну | зашифрований backup на 14 днів; порівняння таблиць і перевірка API на відновленій базі |
+| [DigitalOcean preflight](.github/workflows/digitalocean-preflight.yml) | вручну / зміни власних файлів у `main` | перевірка SSH і метаданих сервера |
+| [Prepare existing DigitalOcean deployment](.github/workflows/digitalocean-prepare.yml) | вручну / зміни власних файлів у `main` | підготовка наявного Compose-стека та резервної копії |
+| [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `main`; вручну для rollback | перевірка підпису й release gates, SSH rollout за digest |
+| [Publish release](.github/workflows/release.yml) | вручну з `main` (`version`, необов'язкові `sha`, `title`, `notes`) | GitHub-реліз із тегом на коміті `main`, лише якщо його release checks успішні й тег ще не існує |
+| [Production database backup](.github/workflows/database-backup.yml) | щодня о 02:20 UTC, зміни backup у `main`, вручну | зашифрований backup на 14 днів; порівняння таблиць і перевірка API на відновленій базі |
 | [Production health](.github/workflows/production-health.yml) | кожні 15 хвилин, вручну | HTTPS, API, строк сертифіката й актуальність перевіреного backup; один GitHub-інцидент при відмові та push через ntfy, якщо задано `ALERT_NTFY_URL` ([налаштування](docs/database-recovery.md#phone-push-alerts-ntfy)) |
 
 Для звичайного squash-мержа workflow може використати свіжий перевірений OCI artifact із PR.
@@ -254,7 +254,7 @@ integration-тести з власним Testcontainers-стеком та пер
 Після успіху підготовки й перевірок publisher копіює готовий образ у GHCR,
 звіряє digest і source SHA обох платформ, оновлює теги та підписує digest.
 У PR та ручних запусках з інших гілок копіювання перевіряється локально в OCI layout.
-Публікація дозволена лише з `master`. Тимчасовий artifact зберігається один день.
+Публікація дозволена лише з `main`. Тимчасовий artifact зберігається один день.
 
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
 Гейт покриття залишається в CI. Повний Sonar-аналіз використовує JaCoCo для Java
@@ -264,7 +264,7 @@ SonarCloud потребує `SONAR_TOKEN`; job пропускається для
 
 Dependabot auto-merge вмикає рідний auto-merge GitHub лише для patch- і minor-оновлень
 (за `update-type` з `dependabot/fetch-metadata`); major-оновлення лишаються відкритими для ручного рев'ю.
-GitHub робить squash, коли пройдуть усі перевірки, які вимагає ruleset гілки `master`.
+GitHub робить squash, коли пройдуть усі перевірки, які вимагає ruleset гілки `main`.
 Потрібно: увімкнений **Allow auto-merge**, ruleset з обов'язковими перевірками і Dependabot secret
 `DEPENDABOT_AUTOMERGE_TOKEN` (fine-grained PAT з `contents`, `pull-requests` і `workflows` на запис;
 останнє потрібне для оновлень GitHub Actions).
@@ -281,19 +281,19 @@ API + MySQL + Redis; Caddy і frontend належать окремому реп�
 Публічний `/api` проксується до API; база, Redis і management-порт залишаються
 внутрішніми. Production Compose вимикає Swagger UI та OpenAPI.
 
-Delivery публікує `ghcr.io/vitaliilatysh/quizproject:master` і `sha-<commit>`
+Delivery публікує `ghcr.io/vitaliilatysh/quizproject:main` і `sha-<commit>`
 для `linux/amd64` та `linux/arm64`, додає SBOM/provenance і підписує digest через cosign.
 
-Production deploy автоматичний: після успішного Backend container delivery на `master`
+Production deploy автоматичний: після успішного Backend container delivery на `main`
 **Deploy to DigitalOcean** перевіряє cosign-підпис, чекає (до 25 хвилин) на успішні CI
 і SonarQube analysis для того самого коміту та розгортає образ за digest. Якщо будь-яка
-перевірка впала або була пропущена, deploy блокується. Якщо `master` уже пішов далі,
+перевірка впала або була пропущена, deploy блокується. Якщо `main` уже пішов далі,
 старіший запуск нічого не розгортає: новіший коміт розгорне себе сам.
 
 Ручний запуск лишається для повторного deploy або rollback:
 
 1. Відкрийте **Actions → Deploy to DigitalOcean → Run workflow**.
-2. Оберіть `master`, `environment=production`; `image_tag` можна залишити порожнім
+2. Оберіть `main`, `environment=production`; `image_tag` можна залишити порожнім
    для `sha-<commit>` вибраної версії або вказати старіший опублікований тег.
 3. Якщо зміна потребує нового API в обох компонентах, спершу змерджіть backend
    і дочекайтеся його deploy, потім frontend.

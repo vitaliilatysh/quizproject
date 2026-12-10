@@ -7,6 +7,18 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ProductionWorkflowTest(unittest.TestCase):
+    def test_signature_policy_accepts_main_and_historical_master_only(self):
+        workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text()
+        patterns = re.findall(r"'([^'\n]+container\\\.yml@[^'\n]+)'", workflow)
+        self.assertEqual(2, len(patterns))
+        identity = "https://github.com/vitaliilatysh/quizproject/.github/workflows/container.yml@refs/heads/"
+        for pattern in patterns:
+            for branch in ("main", "master"):
+                self.assertIsNotNone(re.fullmatch(pattern, identity + branch))
+            for branch in ("feature", "main/other", "master-suffix"):
+                self.assertIsNone(re.fullmatch(pattern, identity + branch))
+            self.assertIsNone(re.fullmatch(pattern, identity.replace("quizproject/", "other/") + "main"))
+
     def test_production_gate_checks_signed_image_and_manifests_before_apply(self):
         workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
         steps = workflow.split("      - name: ")
@@ -15,7 +27,7 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertIn("GH_TOKEN: ${{ github.token }}", gate)
         self.assertIn("org.opencontainers.image.revision", gate)
         self.assertIn('"${DIGEST_REF}"', gate)
-        self.assertIn("--repo \"${GITHUB_REPOSITORY}\" --branch master", gate)
+        self.assertIn("--repo \"${GITHUB_REPOSITORY}\" --branch main", gate)
         self.assertIn('--sha "${DEPLOY_SHA}" --image-sha "${IMAGE_SHA}"', gate)
         self.assertIn('--image-digest "${DIGEST_REF##*@}"', gate)
         self.assertIn('> "$RUNNER_TEMP/verified-signatures.json"', workflow)
@@ -31,7 +43,7 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", workflow)
         self.assertNotIn("github.event.workflow_run.event == 'pull_request'", workflow)
         self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", workflow)
-        self.assertIn("branches: [master]", workflow)
+        self.assertIn("branches: [main]", workflow)
 
     def test_automatic_deploys_go_to_production_through_the_gate(self):
         workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
@@ -54,7 +66,7 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertIn("    concurrency:\n", deploy)
         eligibility = job[:job.index("\n  deploy:\n")]
         self.assertNotIn("    concurrency:", eligibility)
-        self.assertIn('commits/master" --jq .sha', eligibility)
+        self.assertIn('commits/main" --jq .sha', eligibility)
         self.assertIn('echo "deploy=false"', eligibility)
         self.assertIn("      cancel-in-progress: false\n", job)
 
@@ -78,7 +90,7 @@ class ProductionWorkflowTest(unittest.TestCase):
         guard = next(step for step in steps if step.startswith("Skip automatic deploys of superseded commits\n"))
         deploy = next(step for step in steps if step.startswith("Deploy the verified image over SSH\n"))
         self.assertIn("if: github.event_name == 'workflow_run'", guard)
-        self.assertIn('commits/master" --jq .sha', guard)
+        self.assertIn('commits/main" --jq .sha', guard)
         self.assertIn('"${HEAD_SHA}" != "${DEPLOY_SHA}"', guard)
         self.assertIn('SUPERSEDED_BY=${HEAD_SHA}', guard)
         self.assertIn("if: env.SUPERSEDED_BY == ''", deploy)
@@ -109,7 +121,7 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertIn("if: env.ROLLOUT_HEALTH == 'unhealthy'", rollback)
         # The earlier image is verified again and shipped as a release of its own.
         self.assertIn('"${PREVIOUS_REF}" == "${DIGEST_REF}"', rollback)
-        self.assertIn("vitaliilatysh/quizproject/\\.github/workflows/container\\.yml@refs/heads/master", rollback)
+        self.assertIn("vitaliilatysh/quizproject/\\.github/workflows/container\\.yml@refs/heads/(main|master)$", rollback)
         self.assertLess(rollback.index("cosign verify"), rollback.index("ship.sh"))
         self.assertIn('-rollback"', rollback)
         self.assertNotIn("-rollback", ship)

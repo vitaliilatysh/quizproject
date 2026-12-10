@@ -2,7 +2,7 @@ name: Backend container delivery
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -277,7 +277,7 @@ jobs:
       actions: read
     if: >-
       always() && !cancelled()
-      && (github.event_name == 'pull_request' || github.ref != 'refs/heads/master')
+      && (github.event_name == 'pull_request' || github.ref != 'refs/heads/main')
       && ((needs.checks.result == 'success' && needs.prepare.result == 'success')
           || (needs.candidate.result == 'success' && needs.candidate.outputs.reused == 'true'))
     needs: [candidate, checks, prepare]
@@ -324,7 +324,7 @@ jobs:
             test "$CHECKS_RESULT" = success
             test "$PREPARE_RESULT" = success
           fi
-          if [[ "$GITHUB_REF" == refs/heads/master && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
             test "$VALIDATION_RESULT" = skipped
           else
             test "$VALIDATION_RESULT" = success
@@ -341,7 +341,7 @@ jobs:
       && (needs.prepare.result == 'success'
           || (needs.candidate.result == 'success' && needs.candidate.outputs.reused == 'true'))
       && github.event_name != 'pull_request'
-      && github.ref == 'refs/heads/master'
+      && github.ref == 'refs/heads/main'
     needs: [verify, prepare, candidate]
     runs-on: ubuntu-latest
     timeout-minutes: 30

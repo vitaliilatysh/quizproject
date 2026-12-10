@@ -3,7 +3,7 @@ name: Prepare existing DigitalOcean deployment
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - .github/workflows/digitalocean-prepare.yml
       - deploy/digitalocean/adopt-existing.py
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   prepare:
     name: Back up and prepare existing DigitalOcean stack
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/main'
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10

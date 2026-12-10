@@ -23,8 +23,8 @@ Once the SSH credentials below are configured, **DigitalOcean preflight** checks
 the connection and reports existing Compose projects, images, volumes, networks,
 environment variable **names** and environment-file permissions. It only reads
 metadata: environment values, commands, health-check logs and file contents are
-excluded. It runs from `master` manually or when its own workflow/inspection code
-changes on `master`, and uses the protected `production` environment. No deploy
+excluded. It runs from `main` manually or when its own workflow/inspection code
+changes on `main`, and uses the protected `production` environment. No deploy
 or container restart is performed. If an existing `quizproject` stack uses
 `quizproject_mysql_data`, prepare its migration before the first backend rollout;
 the new backend Compose project does not automatically adopt that volume.
@@ -33,7 +33,7 @@ the new backend Compose project does not automatically adopt that volume.
 
 For the existing `quizproject-api-1`, `quizproject-mysql-1` and `quizproject-redis-1`
 containers, prepare the production directories as `deploy`, then run **Prepare
-existing DigitalOcean deployment**. This workflow runs from `master`, manually
+existing DigitalOcean deployment**. This workflow runs from `main`, manually
 or when its own preparation files change there. It uses the same production SSH
 secrets and a host lock shared with both rollout workflows.
 
@@ -225,7 +225,7 @@ and failures in filters — are reported to Sentry once
 SENTRY_DSN=https://<key>@o<org>.ingest.<region>.sentry.io/<project>
 ```
 
-The next backend deployment (any merge to `master`, or **Deploy DigitalOcean**
+The next backend deployment (any merge to `main`, or **Deploy DigitalOcean**
 with `workflow_dispatch`) passes it to the API; `SENTRY_ENVIRONMENT` is the
 deployment environment. Remove the line and redeploy to turn it off. Client
 errors (4xx) are not reported. With `sentry.send-default-pii: false` no request

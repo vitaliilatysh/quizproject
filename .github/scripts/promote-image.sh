@@ -12,7 +12,7 @@ manifest="$RUNNER_TEMP/release-image-manifest.json"
 copied_digest="$RUNNER_TEMP/release-image-copied.digest"
 
 if [[ "$mode" == publish ]]; then
-  [[ "${GITHUB_REF:?}" == refs/heads/master ]]
+  [[ "${GITHUB_REF:?}" == refs/heads/main ]]
   [[ "${GITHUB_EVENT_NAME:?}" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
   [[ "${IMAGE_NAME:?}" == "ghcr.io/${GITHUB_REPOSITORY:?}" ]]
 fi
@@ -42,6 +42,6 @@ fi
 
 if [[ "$mode" == publish ]]; then
   skopeo copy --all --preserve-digests --authfile "$authfile" --digestfile "$copied_digest" \
-    "docker://$IMAGE_NAME@$IMAGE_DIGEST" "docker://$IMAGE_NAME:master"
+    "docker://$IMAGE_NAME@$IMAGE_DIGEST" "docker://$IMAGE_NAME:main"
   [[ "$(cat "$copied_digest")" == "$IMAGE_DIGEST" ]]
 fi

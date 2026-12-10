@@ -19,6 +19,34 @@ def run(**changes):
                  "status": "completed", "conclusion": "success"}, **changes)
 
 class ReleaseGateTest(unittest.TestCase):
+    def test_only_pre_migration_backend_commits_can_use_legacy_master_checks(self):
+        repo = "vitaliilatysh/quizproject"
+        for status in ("ahead", "identical", "behind", "diverged"):
+            with self.subTest(status=status):
+                fetch = mock.Mock(return_value={"status": status})
+                expected = ("main", "master") if status in ("ahead", "identical") else ("main",)
+                self.assertEqual(expected, verify_release.release_branches(repo, SHA, "main", fetch))
+                fetch.assert_called_once_with(repo, f"compare/{SHA}...{verify_release.LEGACY_MASTER_BASE}")
+        fetch = mock.Mock()
+        self.assertEqual(("main",), verify_release.release_branches(REPO, SHA, "main", fetch))
+        self.assertEqual(("feature",), verify_release.release_branches(repo, SHA, "feature", fetch))
+        fetch.assert_not_called()
+
+    def test_legacy_history_keeps_latest_failure_and_exact_source_policy(self):
+        repo = "vitaliilatysh/quizproject"
+        def fetch(repository, workflow, sha, branch):
+            if branch == "master":
+                return [run(head_sha=sha, head_branch=branch, head_repository={"full_name": repo})]
+            return []
+        with mock.patch.object(verify_release, "release_branches", return_value=("main", "master")):
+            verify(repo, [SHA], "main", ["ci.yml"], 0, fetch=fetch)
+            rows = [*fetch(repo, "ci.yml", SHA, "master"),
+                    run(id=2, head_repository={"full_name": repo}, conclusion="failure")]
+            self.assertEqual("failure", verdict(rows, SHA, ("main", "master"), repo))
+        with mock.patch.object(verify_release, "release_branches", return_value=("main",)):
+            with self.assertRaises(RuntimeError):
+                verify(repo, [SHA], "main", ["ci.yml"], 0, fetch=fetch)
+
     def test_only_exact_commit_default_branch_and_own_repository_count(self):
         for changes in ({"head_sha": "b" * 40}, {"head_branch": "other"},
                         {"head_repository": {"full_name": "fork/repo"}},

@@ -31,21 +31,26 @@ qualify for reuse; a missing token for ordinary analysis is an error.
 
 ## Publication and deployment
 
-Only the master publisher has registry-write/OIDC permissions. It rechecks a
+Only the main publisher has registry-write/OIDC permissions. It rechecks a
 reused candidate immediately before publication, downloads the source run's
 archive by artifact ID and verifies its digest and both architecture labels.
 
 The image keeps its **checked source revision**; rewriting that label would
-change the artifact. The release tag uses the final squash SHA. The master
+change the artifact. The release tag uses the final squash SHA. The main
 workflow signs `release_sha`, `source_sha` and `source_tree` annotations with
 cosign, binding the preserved image to the final code.
 
 Deployment reads only cosign-verified annotations, requires equal source/release
-trees, confirms the release is on master and gates the release and deployment
-manifest commits on their latest master checks. Legacy signatures retain the old
+trees, confirms the release is on main and gates the release and deployment
+manifest commits on their latest main checks. Legacy signatures retain the old
 exact-source gate, including manual rollback support.
 
-The master Sonar dashboard is refreshed after deployment. Reporting runs use a
+The default branch is `main`. Historical `master` signatures remain accepted for
+rollback. Historical release checks are accepted only for commits at or before
+the pre-migration release `eac404a5e2f85a0a29764a0334a70a51f6ff288f`;
+new commits require `main` checks. Images now publish under the `main` tag.
+
+The main Sonar dashboard is refreshed after deployment. Reporting runs use a
 separate concurrency group and cannot cancel or satisfy the release gate.
 
 ## Read-only inspection
