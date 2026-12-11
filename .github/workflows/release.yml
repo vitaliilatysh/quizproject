@@ -8,6 +8,11 @@ name: Publish release
 on:
   workflow_dispatch:
     inputs:
+      sonar_main_migration:
+        description: Inspect or align the SonarCloud main branch (no release)
+        required: false
+        type: choice
+        options: ['', inspect, apply]
       version:
         description: "Release tag, e.g. v1.2.3"
         required: true
@@ -36,6 +41,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  sonar-main:
+    name: Align SonarCloud main branch
+    if: inputs.sonar_main_migration != '' && github.ref == 'refs/heads/ops/align-sonar-main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Inspect or align the existing project
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          MODE: ${{ inputs.sonar_main_migration }}
+        run: |
+          python3 - <<'PYSONAR'
+          import json, os, urllib.parse, urllib.request
+          project = 'vitaliilatysh_quizproject'
+          def api(path, data=None, **query):
+              url = 'https://sonarcloud.io/' + path
+              if query:
+                  url += '?' + urllib.parse.urlencode(query)
+              body = urllib.parse.urlencode(data).encode() if data is not None else None
+              request = urllib.request.Request(url, data=body, headers={
+                  'Authorization': 'Bearer ' + os.environ['SONAR_TOKEN'],
+                  'Content-Type': 'application/x-www-form-urlencoded',
+              })
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  raw = response.read()
+              return json.loads(raw) if raw else {}
+          branches = api('api/project_branches/list', project=project)['branches']
+          print(json.dumps([dict(name=b['name'], isMain=b['isMain'], analysisDate=b.get('analysisDate')) for b in branches]))
+          services = api('api/webservices/list')['webServices']
+          service = next(s for s in services if s['path'] == 'api/project_branches')
+          actions = [a['key'] for a in service['actions']]
+          print(json.dumps({'available_actions': actions}))
+          if os.environ['MODE'] == 'apply':
+              main = next(b for b in branches if b['isMain'])
+              if main['name'] != 'main':
+                  if any(b['name'] == 'main' for b in branches):
+                      if 'set_main' not in actions:
+                          raise RuntimeError('Existing main analysis needs reconciliation; no changes made.')
+                      api('api/project_branches/set_main', {'project': project, 'branch': 'main'})
+                  else:
+                      api('api/project_branches/rename', {'project': project, 'name': 'main'})
+              branches = api('api/project_branches/list', project=project)['branches']
+              assert any(b['name'] == 'main' and b['isMain'] for b in branches)
+              print('SonarCloud main branch is main.')
+          PYSONAR
+
   inspect:
     name: Inspect checked release candidate
     if: inputs.candidate_pr != ''
