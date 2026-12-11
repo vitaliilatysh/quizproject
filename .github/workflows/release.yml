@@ -78,9 +78,14 @@ jobs:
               main = next(b for b in branches if b['isMain'])
               if main['name'] != 'main':
                   if any(b['name'] == 'main' for b in branches):
-                      if 'set_main' not in actions:
-                          raise RuntimeError('Existing main analysis needs reconciliation; no changes made.')
-                      api('api/project_branches/set_main', {'project': project, 'branch': 'main'})
+                      existing = next(b for b in branches if b['name'] == 'main')
+                      if 'set_main' in actions:
+                          api('api/project_branches/set_main', {'project': project, 'branch': 'main'})
+                      elif existing.get('analysisDate') is None:
+                          api('api/project_branches/delete', {'project': project, 'branch': 'main'})
+                          api('api/project_branches/rename', {'project': project, 'name': 'main'})
+                      else:
+                          raise RuntimeError('Existing main analysis has history; no changes made.')
                   else:
                       api('api/project_branches/rename', {'project': project, 'name': 'main'})
               branches = api('api/project_branches/list', project=project)['branches']
