@@ -51,6 +51,10 @@ public class AttemptQuestion {
     @Column(nullable = false)
     private boolean correct;
 
+    // Null preserves unknown legacy selections rather than inventing unchecked answers.
+    @Column
+    private Boolean selected;
+
     public AttemptQuestion() {
     }
 
@@ -67,6 +71,10 @@ public class AttemptQuestion {
 
     public int getQuestionId() {
         return questionId;
+    }
+
+    public void recordSelection(boolean selected) {
+        this.selected = selected;
     }
 
     public String getQuestionText() {

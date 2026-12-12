@@ -5,7 +5,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ua.nure.latysh.quizzes.api.result.ResultSummary;
@@ -54,7 +53,4 @@ public interface AttemptRepository extends JpaRepository<Attempt, Integer> {
     Page<Attempt> findCompletedInRange(
             @Param("from") Instant from, @Param("to") Instant to, Pageable pageable);
 
-    @Modifying
-    @Query("DELETE FROM Attempt a WHERE a.quiz.id = :quizId")
-    void deleteAllByQuizId(@Param("quizId") int quizId);
 }

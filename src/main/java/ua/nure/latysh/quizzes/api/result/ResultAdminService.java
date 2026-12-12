@@ -36,7 +36,7 @@ public class ResultAdminService {
                         attempt.getId(),
                         attempt.getUser().getLogin(),
                         attempt.getQuiz().getId(),
-                        attempt.getQuiz().getName(),
+                        attempt.getQuizName(),
                         attempt.getScore(),
                         attempt.getEndTime()));
     }

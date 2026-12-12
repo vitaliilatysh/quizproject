@@ -13,7 +13,8 @@ class PublicQuizVisibilityContractTest extends ApiContractTestBase {
     @Test
     @Transactional
     void hidesEmptyQuizzesBeforePagingButKeepsThemInAdministration() throws Exception {
-        jdbcTemplate.update("INSERT INTO quizzes VALUES (3, 'Ready collections', 5, 2, 2)");
+        jdbcTemplate.update("INSERT INTO quizzes (id, name, time_to_pass, level_id, subject_id)"
+                + " VALUES (3, 'Ready collections', 5, 2, 2)");
         jdbcTemplate.update("INSERT INTO questions VALUES (99, 'A collection question', 3)");
 
         // The empty quiz lies between two visible ids. Filtering a page in memory

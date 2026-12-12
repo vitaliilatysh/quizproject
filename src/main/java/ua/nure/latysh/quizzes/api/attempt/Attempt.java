@@ -34,6 +34,9 @@ public class Attempt {
 
     private boolean completed;
 
+    @Column(name = "quiz_name", length = 50)
+    private String quizName;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "quiz_id", nullable = false)
     private Quiz quiz;
@@ -51,6 +54,7 @@ public class Attempt {
         this.expiresAt = expiresAt;
         this.completed = false;
         this.quiz = quiz;
+        this.quizName = quiz.getName();
         this.user = user;
     }
 
@@ -92,6 +96,10 @@ public class Attempt {
 
     public Quiz getQuiz() {
         return quiz;
+    }
+
+    public String getQuizName() {
+        return quizName == null ? quiz.getName() : quizName;
     }
 
     public UserAccount getUser() {

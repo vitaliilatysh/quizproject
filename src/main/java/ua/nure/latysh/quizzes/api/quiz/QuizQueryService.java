@@ -59,7 +59,8 @@ public class QuizQueryService {
      */
     public Page<QuizResponse> findAll(String search, Collection<String> complexities, Pageable pageable) {
         Page<Quiz> quizzes = quizRepository.findCatalogue(
-                QuizSpecifications.matching(search, complexities).and(QuizSpecifications.hasQuestions()), pageable);
+                QuizSpecifications.matching(search, complexities)
+                        .and(QuizSpecifications.notArchived()).and(QuizSpecifications.hasQuestions()), pageable);
         Map<Integer, Long> questionCounts = questionCountsByQuizId(quizzes.getContent());
         return quizzes.map(quiz -> toResponse(quiz, questionCounts.getOrDefault(quiz.getId(), 0L)));
     }
@@ -72,11 +73,13 @@ public class QuizQueryService {
      */
     public QuizCatalogueSummary summary() {
         return new QuizCatalogueSummary(
-                quizRepository.count(QuizSpecifications.hasQuestions()), quizRepository.countDistinctSubjects());
+                quizRepository.count(QuizSpecifications.notArchived().and(QuizSpecifications.hasQuestions())),
+                quizRepository.countDistinctSubjects());
     }
 
     public QuizResponse findById(int quizId) {
         Quiz quiz = quizRepository.findByIdFetchingSubjectAndLevel(quizId)
+                .filter(value -> !value.isArchived())
                 .orElseThrow(() -> new ResourceNotFoundException("Quiz " + quizId + " was not found"));
         return toResponse(quiz, questionRepository.countByQuiz_Id(quizId));
     }

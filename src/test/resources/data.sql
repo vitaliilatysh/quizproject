@@ -16,7 +16,7 @@ INSERT INTO users VALUES
 ALTER TABLE users ALTER COLUMN id RESTART WITH 9;
 INSERT INTO subjects VALUES (1, 'Java Basics'), (2, 'Collections');
 INSERT INTO levels VALUES (1, 'low'), (2, 'medium');
-INSERT INTO quizzes VALUES
+INSERT INTO quizzes (id, name, time_to_pass, level_id, subject_id) VALUES
   (1, 'Java syntax', 5, 1, 1),
   (2, 'Lists', 10, 2, 2);
 INSERT INTO questions VALUES
@@ -35,7 +35,7 @@ ALTER TABLE subjects ALTER COLUMN id RESTART WITH 3;
 ALTER TABLE quizzes ALTER COLUMN id RESTART WITH 3;
 ALTER TABLE questions ALTER COLUMN id RESTART WITH 3;
 ALTER TABLE answers ALTER COLUMN id RESTART WITH 9;
-INSERT INTO attempts VALUES
+INSERT INTO attempts (id, score, start_time, expires_at, end_time, completed, quiz_id, user_id) VALUES
   (1, 80, TIMESTAMP '2026-08-12 10:10:30', TIMESTAMP '2026-08-12 10:15:30',
    TIMESTAMP '2026-08-12 10:15:30', TRUE, 1, 1),
   (2, 0, TIMESTAMP '2020-01-01 00:00:00', TIMESTAMP '2020-01-01 00:05:00',

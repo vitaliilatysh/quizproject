@@ -8,7 +8,6 @@ import ua.nure.latysh.quizzes.api.quiz.QuizAdminModels.AnswerRequest;
 import ua.nure.latysh.quizzes.api.quiz.QuizAdminModels.AnswerResponse;
 import ua.nure.latysh.quizzes.api.quiz.QuizAdminModels.QuestionRequest;
 import ua.nure.latysh.quizzes.api.quiz.QuizAdminModels.QuestionResponse;
-import ua.nure.latysh.quizzes.api.result.ResultRepository;
 import ua.nure.latysh.quizzes.api.support.InvalidRequestException;
 import ua.nure.latysh.quizzes.api.support.ResourceConflictException;
 
@@ -33,22 +32,19 @@ public class QuestionAdminService {
 
     private final QuestionRepository questionRepository;
     private final AnswerRepository answerRepository;
-    private final ResultRepository resultRepository;
     private final QuizRepository quizRepository;
 
     public QuestionAdminService(
             QuestionRepository questionRepository,
             AnswerRepository answerRepository,
-            ResultRepository resultRepository,
             QuizRepository quizRepository) {
         this.questionRepository = questionRepository;
         this.answerRepository = answerRepository;
-        this.resultRepository = resultRepository;
         this.quizRepository = quizRepository;
     }
 
     public List<QuestionResponse> questions(int quizId) {
-        if (!quizRepository.existsById(quizId)) {
+        if (!quizRepository.existsByIdAndArchivedFalse(quizId)) {
             throw ResourceErrors.missing("Quiz", quizId);
         }
         List<Question> questions = questionRepository.findAllByQuiz_IdOrderByIdAsc(quizId);
@@ -62,6 +58,7 @@ public class QuestionAdminService {
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public QuestionResponse createQuestion(int quizId, QuestionRequest request) {
         Quiz quiz = quizRepository.findById(quizId)
+                .filter(value -> !value.isArchived())
                 .orElseThrow(() -> ResourceErrors.missing("Quiz", quizId));
         validateAnswers(request.answers());
         var question = new Question(request.text().trim(), quiz);
@@ -75,7 +72,7 @@ public class QuestionAdminService {
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public QuestionResponse updateQuestion(int questionId, QuestionRequest request) {
         validateAnswers(request.answers());
-        Question question = questionRepository.findById(questionId)
+        Question question = questionRepository.findByIdAndQuiz_ArchivedFalse(questionId)
                 .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
         question.setQuestion(request.text().trim());
         List<Answer> answers = answerRepository.findAllByQuestion_IdOrderByIdAsc(questionId);
@@ -95,10 +92,8 @@ public class QuestionAdminService {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void deleteQuestion(int questionId) {
-        if (!questionRepository.existsById(questionId)) {
-            throw ResourceErrors.missing(QUESTION_RESOURCE, questionId);
-        }
-        resultRepository.deleteAllByQuestionId(questionId);
+        questionRepository.findByIdAndQuiz_ArchivedFalse(questionId)
+                .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
         answerRepository.deleteAllByQuestionId(questionId);
         questionRepository.deleteById(questionId);
     }

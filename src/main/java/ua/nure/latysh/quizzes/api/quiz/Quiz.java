@@ -19,6 +19,9 @@ public class Quiz {
 
     private String name;
 
+    @Column(nullable = false)
+    private boolean archived;
+
     @Column(name = "time_to_pass")
     private int timeToPass;
 
@@ -40,6 +43,14 @@ public class Quiz {
 
     public void setName(String name) {
         this.name = name;
+    }
+
+    public boolean isArchived() {
+        return archived;
+    }
+
+    public void archive() {
+        this.archived = true;
     }
 
     public int getTimeToPass() {

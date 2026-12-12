@@ -12,7 +12,9 @@ import ua.nure.latysh.quizzes.api.identity.AccountService;
 import ua.nure.latysh.quizzes.api.identity.RegisterRequest;
 import ua.nure.latysh.quizzes.api.quiz.AnswerRepository;
 import ua.nure.latysh.quizzes.api.quiz.QuestionRepository;
-import ua.nure.latysh.quizzes.api.result.ResultRepository;
+import ua.nure.latysh.quizzes.api.quiz.QuizAdminService;
+import ua.nure.latysh.quizzes.api.quiz.QuizAdminModels.QuizRequest;
+import ua.nure.latysh.quizzes.api.support.ResourceNotFoundException;
 import ua.nure.latysh.quizzes.api.support.ResourceConflictException;
 
 import java.util.List;
@@ -65,7 +67,7 @@ class AttemptCompletionConcurrencyIntegrationTest {
     private AttemptRepository attemptRepository;
 
     @Autowired
-    private ResultRepository resultRepository;
+    private QuizAdminService quizzes;
 
     @Test
     void allowsExactlyOneOfTwoSimultaneousCompletionsToSucceed() throws Exception {
@@ -120,6 +122,41 @@ class AttemptCompletionConcurrencyIntegrationTest {
         }
 
         assertThat(attemptRepository.findById(attemptId).orElseThrow().isCompleted()).isTrue();
-        assertThat(resultRepository.count()).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM attempt_questions WHERE attempt_id = ? AND selected = TRUE",
+                Integer.class, attemptId)).isEqualTo(1);
     }
+    @Test
+    void aConcurrentQuizEditCannotUndoArchiving() throws Exception {
+        int subjectId = jdbcTemplate.queryForObject("SELECT MIN(id) FROM subjects", Integer.class);
+        int levelId = jdbcTemplate.queryForObject("SELECT MIN(id) FROM levels", Integer.class);
+        int quizId = quizzes.createQuiz(new QuizRequest("Archive race", subjectId, levelId, 5)).id();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<?> edit = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                try {
+                    quizzes.updateQuiz(quizId, new QuizRequest("Edited archive race", subjectId, levelId, 10));
+                } catch (ResourceNotFoundException archived) {
+                    // The archive obtained the lock first; editing an archive is refused.
+                }
+                return null;
+            });
+            Future<?> archive = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                quizzes.deleteQuiz(quizId);
+                return null;
+            });
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            edit.get(10, TimeUnit.SECONDS);
+            archive.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT archived FROM quizzes WHERE id = ?", Boolean.class, quizId)).isTrue();
+    }
+
 }
