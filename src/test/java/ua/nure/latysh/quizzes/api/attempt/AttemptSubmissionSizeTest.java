@@ -1,8 +1,6 @@
 package ua.nure.latysh.quizzes.api.attempt;
 
 import org.junit.jupiter.api.Test;
-import ua.nure.latysh.quizzes.api.quiz.AnswerRepository;
-import ua.nure.latysh.quizzes.api.result.ResultRepository;
 import ua.nure.latysh.quizzes.api.observability.QuizMetrics;
 import ua.nure.latysh.quizzes.api.support.InvalidRequestException;
 
@@ -24,8 +22,6 @@ class AttemptSubmissionSizeTest {
     @Test
     void rejectsAnOversizedSubmissionWithoutIteratingOrCopyingIt() {
         var attempts = mock(AttemptRepository.class);
-        var answers = mock(AnswerRepository.class);
-        var results = mock(ResultRepository.class);
         var snapshots = mock(AttemptSnapshotStore.class);
         var metrics = mock(QuizMetrics.class);
         var attempt = mock(Attempt.class);
@@ -34,7 +30,7 @@ class AttemptSubmissionSizeTest {
         when(attempt.getExpiresAt()).thenReturn(now.plusSeconds(60));
         when(snapshots.find(attempt)).thenReturn(List.of(
                 new AttemptQuestion(attempt, 1, "Question", 1, "Answer", true)));
-        var completer = new AttemptCompleter(attempts, answers, results, snapshots,
+        var completer = new AttemptCompleter(attempts, snapshots,
                 Clock.fixed(now, ZoneOffset.UTC), metrics);
 
         Set<Integer> submitted = new AbstractSet<>() {
@@ -51,6 +47,6 @@ class AttemptSubmissionSizeTest {
 
         assertThatThrownBy(() -> completer.complete(1, "student", submitted))
                 .isInstanceOf(InvalidRequestException.class);
-        verifyNoInteractions(answers, results, metrics);
+        verifyNoInteractions(metrics);
     }
 }

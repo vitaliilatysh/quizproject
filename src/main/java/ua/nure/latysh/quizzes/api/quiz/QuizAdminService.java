@@ -3,14 +3,11 @@ package ua.nure.latysh.quizzes.api.quiz;
 import ua.nure.latysh.quizzes.api.support.ResourceErrors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import ua.nure.latysh.quizzes.api.quiz.QuizAdminModels.QuizRequest;
 import ua.nure.latysh.quizzes.api.quiz.QuizAdminModels.QuizResponse;
-import ua.nure.latysh.quizzes.api.attempt.AttemptRepository;
-import ua.nure.latysh.quizzes.api.result.ResultRepository;
 
 import java.util.List;
 import java.util.Map;
@@ -29,31 +26,22 @@ import java.util.stream.Collectors;
 public class QuizAdminService {
     private final QuizRepository quizRepository;
     private final QuestionRepository questionRepository;
-    private final AnswerRepository answerRepository;
-    private final AttemptRepository attemptRepository;
-    private final ResultRepository resultRepository;
     private final SubjectRepository subjectRepository;
     private final LevelRepository levelRepository;
 
     public QuizAdminService(
             QuizRepository quizRepository,
             QuestionRepository questionRepository,
-            AnswerRepository answerRepository,
-            AttemptRepository attemptRepository,
-            ResultRepository resultRepository,
             SubjectRepository subjectRepository,
             LevelRepository levelRepository) {
         this.quizRepository = quizRepository;
         this.questionRepository = questionRepository;
-        this.answerRepository = answerRepository;
-        this.attemptRepository = attemptRepository;
-        this.resultRepository = resultRepository;
         this.subjectRepository = subjectRepository;
         this.levelRepository = levelRepository;
     }
 
     public Page<QuizResponse> quizzes(Pageable pageable) {
-        Page<Quiz> quizzes = quizRepository.findCatalogue(Specification.unrestricted(), pageable);
+        Page<Quiz> quizzes = quizRepository.findCatalogue(QuizSpecifications.notArchived(), pageable);
         Map<Integer, Long> questionCounts = questionCountsByQuizId(quizzes.getContent());
         return quizzes.map(quiz -> toQuizResponse(quiz, questionCounts.getOrDefault(quiz.getId(), 0L)));
     }
@@ -67,7 +55,8 @@ public class QuizAdminService {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public QuizResponse updateQuiz(int quizId, QuizRequest request) {
-        Quiz quiz = quizRepository.findByIdFetchingSubjectAndLevel(quizId)
+        Quiz quiz = quizRepository.findByIdForUpdate(quizId)
+                .filter(value -> !value.isArchived())
                 .orElseThrow(() -> ResourceErrors.missing("Quiz", quizId));
         save(quiz, request);
         return toQuizResponse(quiz, questionRepository.countByQuiz_Id(quizId));
@@ -84,22 +73,13 @@ public class QuizAdminService {
         ResourceErrors.saveUnique("Quiz", name, () -> quizRepository.saveAndFlush(quiz));
     }
 
-    /**
-     * Removes the quiz and everything that only existed because of it.
-     *
-     * <p>The order is the order the foreign keys allow: results name answers and
-     * attempts, answers name questions, attempts and questions name the quiz.
-     */
+    /** Archives the catalogue entry while preserving owned attempts and their history. */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void deleteQuiz(int quizId) {
-        if (!quizRepository.existsById(quizId)) {
-            throw ResourceErrors.missing("Quiz", quizId);
-        }
-        resultRepository.deleteAllByQuizId(quizId);
-        answerRepository.deleteAllByQuizId(quizId);
-        attemptRepository.deleteAllByQuizId(quizId);
-        questionRepository.deleteAllByQuizId(quizId);
-        quizRepository.deleteById(quizId);
+        Quiz quiz = quizRepository.findByIdForUpdate(quizId)
+                .filter(value -> !value.isArchived())
+                .orElseThrow(() -> ResourceErrors.missing("Quiz", quizId));
+        quiz.archive();
     }
 
     private Map<Integer, Long> questionCountsByQuizId(List<Quiz> quizzes) {

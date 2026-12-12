@@ -404,6 +404,12 @@ class AdminContractTest extends ApiContractTestBase {
                         .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                 .andExpect(status().isNotFound());
         mockMvc.perform(delete("/api/v1/admin/subjects/{subjectId}", subjectId)
+                        .with(from("192.0.2.75"))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .andExpect(status().isConflict());
+        // Remove this test's unused archived fixture before exercising subject deletion.
+        jdbcTemplate.update("DELETE FROM quizzes WHERE id = ?", quizId);
+        mockMvc.perform(delete("/api/v1/admin/subjects/{subjectId}", subjectId)
                         .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                 .andExpect(status().isNoContent());
         mockMvc.perform(delete("/api/v1/admin/subjects/{subjectId}", subjectId)

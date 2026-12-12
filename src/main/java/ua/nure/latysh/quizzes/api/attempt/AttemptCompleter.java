@@ -1,9 +1,6 @@
 package ua.nure.latysh.quizzes.api.attempt;
 
 import org.springframework.stereotype.Component;
-import ua.nure.latysh.quizzes.api.quiz.AnswerRepository;
-import ua.nure.latysh.quizzes.api.result.Result;
-import ua.nure.latysh.quizzes.api.result.ResultRepository;
 import ua.nure.latysh.quizzes.api.observability.QuizMetrics;
 import ua.nure.latysh.quizzes.api.support.InvalidRequestException;
 import ua.nure.latysh.quizzes.api.support.ResourceConflictException;
@@ -22,22 +19,16 @@ import java.util.Set;
 @Component
 final class AttemptCompleter {
     private final AttemptRepository attemptRepository;
-    private final AnswerRepository answerRepository;
-    private final ResultRepository resultRepository;
     private final AttemptSnapshotStore snapshots;
     private final Clock clock;
     private final QuizMetrics metrics;
 
     AttemptCompleter(
             AttemptRepository attemptRepository,
-            AnswerRepository answerRepository,
-            ResultRepository resultRepository,
             AttemptSnapshotStore snapshots,
             Clock clock,
             QuizMetrics metrics) {
         this.attemptRepository = attemptRepository;
-        this.answerRepository = answerRepository;
-        this.resultRepository = resultRepository;
         this.snapshots = snapshots;
         this.clock = clock;
         this.metrics = metrics;
@@ -54,7 +45,8 @@ final class AttemptCompleter {
             throw new ResourceConflictException("Attempt " + attemptId + " has expired");
         }
 
-        AnswerKey answerKey = answerKeyOf(snapshots.find(attempt));
+        List<AttemptQuestion> snapshot = snapshots.find(attempt);
+        AnswerKey answerKey = answerKeyOf(snapshot);
         if (answerKey.correctByQuestion().isEmpty()) {
             throw new ResourceConflictException("The attempted quiz no longer contains valid questions");
         }
@@ -65,7 +57,7 @@ final class AttemptCompleter {
         Set<Integer> selectedAnswers = Set.copyOf(answerIds);
 
         int score = calculateScore(answerKey, selectedAnswers);
-        saveAnswers(attempt, selectedAnswers);
+        snapshots.recordSelection(snapshot, selectedAnswers);
         attempt.setScore(score);
         attempt.setEndTime(completedAt);
         attempt.setCompleted(true);
@@ -107,24 +99,6 @@ final class AttemptCompleter {
                         selectedByQuestion.getOrDefault(entry.getKey(), Set.of())))
                 .count();
         return (int) (correctQuestions * 100 / answerKey.correctByQuestion().size());
-    }
-
-    /**
-     * Records the selected options that still have a live answer row.
-     *
-     * <p>The score is already calculated from the snapshot. An answer deleted
-     * mid-attempt cannot be inserted into {@code results} because of its foreign
-     * key, so omitting that historical row preserves completion without changing
-     * the score.
-     */
-    private void saveAnswers(Attempt attempt, Set<Integer> selectedAnswers) {
-        if (selectedAnswers.isEmpty()) {
-            return;
-        }
-        List<Result> results = answerRepository.findAllById(selectedAnswers).stream()
-                .map(answer -> new Result(answer, attempt))
-                .toList();
-        resultRepository.saveAll(results);
     }
 
     private static ResourceNotFoundException missingAttempt(int attemptId) {

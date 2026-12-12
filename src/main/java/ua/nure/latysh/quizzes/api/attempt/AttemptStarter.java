@@ -59,6 +59,7 @@ final class AttemptStarter {
 
     private Quiz requireReadyQuiz(int quizId) {
         Quiz quiz = quizRepository.findById(quizId)
+                .filter(value -> !value.isArchived())
                 .orElseThrow(() -> new ResourceNotFoundException("Quiz " + quizId + " was not found"));
         long invalidQuestions = questionRepository.countInvalidQuestions(quizId);
         long totalQuestions = questionRepository.countByQuiz_Id(quizId);

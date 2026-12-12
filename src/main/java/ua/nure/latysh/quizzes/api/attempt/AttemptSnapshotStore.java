@@ -8,6 +8,7 @@ import ua.nure.latysh.quizzes.api.quiz.QuestionRepository;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 
 /** Stores and projects the immutable quiz definition issued with an attempt. */
 @Component
@@ -40,6 +41,12 @@ final class AttemptSnapshotStore {
         List<AttemptQuestion> stored =
                 attemptQuestionRepository.findAllByAttempt_IdOrderByQuestionIdAscAnswerIdAsc(attempt.getId());
         return stored.isEmpty() ? copyOfQuiz(attempt, attempt.getQuiz().getId()) : stored;
+    }
+
+    void recordSelection(List<AttemptQuestion> snapshot, Set<Integer> answerIds) {
+        snapshot.forEach(option -> option.recordSelection(answerIds.contains(option.getAnswerId())));
+        // Also persists the compatibility fallback when an older writer created no snapshot.
+        attemptQuestionRepository.saveAll(snapshot);
     }
 
     AttemptResponse toResponse(Attempt attempt, List<AttemptQuestion> snapshot) {

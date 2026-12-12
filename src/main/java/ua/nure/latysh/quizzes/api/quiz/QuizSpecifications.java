@@ -15,6 +15,10 @@ public final class QuizSpecifications {
         return nameOrSubjectContains(search).and(hasAnyComplexity(complexities));
     }
 
+    public static Specification<Quiz> notArchived() {
+        return (root, query, builder) -> builder.isFalse(root.get("archived"));
+    }
+
     /** EXISTS keeps one row per quiz and applies equally to the page and its count. */
     public static Specification<Quiz> hasQuestions() {
         return (root, query, builder) -> {

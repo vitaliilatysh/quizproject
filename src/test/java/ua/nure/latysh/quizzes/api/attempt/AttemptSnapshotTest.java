@@ -96,15 +96,11 @@ class AttemptSnapshotTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.score").value(100));
 
-            // The record of what was ticked keeps the options that still exist
-            // and leaves out the ones that do not. results.answer_id is a
-            // foreign key, so a row for a deleted answer is not something the
-            // database will hold — writing one rolls the whole completion back,
-            // which is the failure the snapshot exists to prevent.
+            // Every selected option is retained, including deleted catalogue rows.
             List<Integer> recorded = jdbcTemplate.queryForList(
-                    "SELECT answer_id FROM results WHERE attempt_id = ? ORDER BY answer_id",
+                    "SELECT answer_id FROM attempt_questions WHERE attempt_id = ? AND selected = TRUE ORDER BY answer_id",
                     Integer.class, attemptId);
-            assertThat(recorded).containsExactly(1);
+            assertThat(recorded).containsExactly(1, 5, 6);
         } finally {
             deleteAttempt(attemptId);
             jdbcTemplate.update("INSERT INTO questions VALUES (2, 'Question 2', 1)");
@@ -153,6 +149,12 @@ class AttemptSnapshotTest {
             complete(reader, "198.51.100.36", attemptId, "[1,5,6]")
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.score").value(100));
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM attempt_questions WHERE attempt_id = ? AND selected IS NULL",
+                    Integer.class, attemptId)).isZero();
+            assertThat(jdbcTemplate.queryForList(
+                    "SELECT answer_id FROM attempt_questions WHERE attempt_id = ? AND selected = TRUE ORDER BY answer_id",
+                    Integer.class, attemptId)).containsExactly(1, 5, 6);
         } finally {
             deleteAttempt(attemptId);
         }

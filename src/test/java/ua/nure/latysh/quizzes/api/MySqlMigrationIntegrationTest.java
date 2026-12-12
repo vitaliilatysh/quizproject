@@ -37,9 +37,9 @@ class MySqlMigrationIntegrationTest {
 
     @Test
     void startsOnlyAfterApplyingTheCompleteProductionSchema() {
-        assertThat(flyway.info().current().getVersion()).hasToString("7");
+        assertThat(flyway.info().current().getVersion()).hasToString("8");
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM flyway_schema_history", Integer.class))
-                .isEqualTo(7);
+                .isEqualTo(8);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM roles", Integer.class)).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM quizzes", Integer.class)).isEqualTo(4);
 
@@ -87,7 +87,7 @@ class MySqlMigrationIntegrationTest {
                 ORDER BY ordinal_position
                 """, (resultSet, rowNumber) -> resultSet.getString(1));
         assertThat(snapshotColumns).containsExactly(
-                "id", "attempt_id", "question_id", "question_text", "answer_id", "answer_text", "correct");
+                "id", "attempt_id", "question_id", "question_text", "answer_id", "answer_text", "correct", "selected");
 
         // The snapshot references the attempt and nothing else, and that is the
         // design rather than an omission: a row here has to outlive the question

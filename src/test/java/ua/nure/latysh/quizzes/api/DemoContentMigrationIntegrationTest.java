@@ -119,6 +119,7 @@ class DemoContentMigrationIntegrationTest {
     }
 
     private static org.flywaydb.core.api.configuration.FluentConfiguration migration() {
-        return Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+        return Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
+                .target("7");
     }
 }

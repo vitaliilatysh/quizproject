@@ -41,7 +41,7 @@ public class ResultQueryService {
                 .map(attempt -> new ResultResponse(
                         attempt.getId(),
                         attempt.getQuiz().getId(),
-                        attempt.getQuiz().getName(),
+                        attempt.getQuizName(),
                         attempt.getScore(),
                         attempt.getEndTime()));
     }
