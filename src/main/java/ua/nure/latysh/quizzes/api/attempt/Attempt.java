@@ -98,11 +98,4 @@ public class Attempt {
         return quiz;
     }
 
-    public String getQuizName() {
-        return quizName == null ? quiz.getName() : quizName;
-    }
-
-    public UserAccount getUser() {
-        return user;
-    }
 }

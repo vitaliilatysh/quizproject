@@ -1,9 +1,7 @@
 package ua.nure.latysh.quizzes.api.attempt;
 
 import org.springframework.stereotype.Component;
-import ua.nure.latysh.quizzes.api.quiz.AnswerRepository;
-import ua.nure.latysh.quizzes.api.quiz.Question;
-import ua.nure.latysh.quizzes.api.quiz.QuestionRepository;
+import ua.nure.latysh.quizzes.api.quiz.QuizAttemptSource;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -14,16 +12,13 @@ import java.util.Set;
 @Component
 final class AttemptSnapshotStore {
     private final AttemptQuestionRepository attemptQuestionRepository;
-    private final QuestionRepository questionRepository;
-    private final AnswerRepository answerRepository;
+    private final QuizAttemptSource catalogue;
 
     AttemptSnapshotStore(
             AttemptQuestionRepository attemptQuestionRepository,
-            QuestionRepository questionRepository,
-            AnswerRepository answerRepository) {
+            QuizAttemptSource catalogue) {
         this.attemptQuestionRepository = attemptQuestionRepository;
-        this.questionRepository = questionRepository;
-        this.answerRepository = answerRepository;
+        this.catalogue = catalogue;
     }
 
     List<AttemptQuestion> create(Attempt attempt) {
@@ -62,18 +57,9 @@ final class AttemptSnapshotStore {
     }
 
     private List<AttemptQuestion> copyOfQuiz(Attempt attempt, int quizId) {
-        var questionTexts = new LinkedHashMap<Integer, String>();
-        for (Question question : questionRepository.findAllByQuiz_IdOrderByIdAsc(quizId)) {
-            questionTexts.put(question.getId(), question.getQuestion());
-        }
-        return answerRepository.findAllByQuestionQuizIdOrderByQuestionIdAndId(quizId).stream()
-                .map(answer -> new AttemptQuestion(
-                        attempt,
-                        answer.getQuestion().getId(),
-                        questionTexts.get(answer.getQuestion().getId()),
-                        answer.getId(),
-                        answer.getAnswer(),
-                        answer.isCorrect()))
+        return catalogue.options(quizId).stream()
+                .map(option -> new AttemptQuestion(attempt, option.getQuestionId(), option.getQuestionText(),
+                        option.getAnswerId(), option.getAnswerText(), option.getCorrect()))
                 .toList();
     }
 
