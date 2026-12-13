@@ -1,6 +1,8 @@
 package ua.nure.latysh.quizzes.api.quiz;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -11,7 +13,9 @@ import java.util.Optional;
 public interface QuestionRepository extends JpaRepository<Question, Integer> {
     List<Question> findAllByQuiz_IdOrderByIdAsc(Integer quizId);
 
-    Optional<Question> findByIdAndQuiz_ArchivedFalse(Integer questionId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT q FROM Question q WHERE q.id = :questionId")
+    Optional<Question> findByIdForUpdate(@Param("questionId") int questionId);
 
     long countByQuiz_Id(Integer quizId);
 

@@ -83,13 +83,13 @@ class QuestionAdminPersistenceTest {
     }
 
     @Test
-    void editingAQuestionLoadsOnlyThatQuestionAndItsFourAnswers() {
+    void editingAQuestionLoadsItsLockedQuizThatQuestionAndItsFourAnswers() {
         QuestionResponse updated = service.updateQuestion(1, new QuestionRequest(" Updated question ", List.of(
                 new AnswerRequest(4, " Fourth updated ", false), new AnswerRequest(3, " Third updated ", false),
                 new AnswerRequest(2, " Second updated ", false), new AnswerRequest(1, " First updated ", true))));
 
         assertThat(statistics.getEntityLoadCount()).as("editing one question must not load the quiz's other questions")
-                .isEqualTo(5);
+                .isEqualTo(6);
         assertThat(updated.text()).isEqualTo("Updated question");
         assertThat(updated.answers()).extracting(AnswerResponse::id).containsExactly(1, 2, 3, 4);
         assertThat(updated.answers()).extracting(AnswerResponse::text)

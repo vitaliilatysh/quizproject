@@ -57,7 +57,7 @@ public class QuestionAdminService {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public QuestionResponse createQuestion(int quizId, QuestionRequest request) {
-        Quiz quiz = quizRepository.findById(quizId)
+        Quiz quiz = quizRepository.findByIdForUpdate(quizId)
                 .filter(value -> !value.isArchived())
                 .orElseThrow(() -> ResourceErrors.missing("Quiz", quizId));
         validateAnswers(request.answers());
@@ -72,10 +72,9 @@ public class QuestionAdminService {
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public QuestionResponse updateQuestion(int questionId, QuestionRequest request) {
         validateAnswers(request.answers());
-        Question question = questionRepository.findByIdAndQuiz_ArchivedFalse(questionId)
-                .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
+        Question question = lockEditableQuestion(questionId);
         question.setQuestion(request.text().trim());
-        List<Answer> answers = answerRepository.findAllByQuestion_IdOrderByIdAsc(questionId);
+        List<Answer> answers = answerRepository.findAllByQuestionIdForUpdate(questionId);
         if (answers.size() != ANSWERS_PER_QUESTION) {
             throw new ResourceConflictException("Question " + questionId
                     + " does not contain exactly " + ANSWERS_PER_QUESTION + " answers");
@@ -92,10 +91,20 @@ public class QuestionAdminService {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void deleteQuestion(int questionId) {
-        questionRepository.findByIdAndQuiz_ArchivedFalse(questionId)
-                .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
+        lockEditableQuestion(questionId);
         answerRepository.deleteAllByQuestionId(questionId);
         questionRepository.deleteById(questionId);
+    }
+
+    private Question lockEditableQuestion(int questionId) {
+        // Every content writer shares the quiz lock with update/archive.
+        // Question and answer reads must also be current locking reads: an
+        // existing REPEATABLE_READ snapshot can predate acquiring the quiz lock.
+        quizRepository.findByQuestionIdForUpdate(questionId)
+                .filter(quiz -> !quiz.isArchived())
+                .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
+        return questionRepository.findByIdForUpdate(questionId)
+                .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
     }
 
     /**

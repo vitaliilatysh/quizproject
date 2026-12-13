@@ -41,6 +41,11 @@ public interface QuizRepository extends JpaRepository<Quiz, Integer>, JpaSpecifi
     @Query("SELECT q FROM Quiz q WHERE q.id = :quizId")
     Optional<Quiz> findByIdForUpdate(@Param("quizId") int quizId);
 
+    /** Share the quiz update/archive lock with a writer addressed by question ID. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT question.quiz FROM Question question WHERE question.id = :questionId")
+    Optional<Quiz> findByQuestionIdForUpdate(@Param("questionId") int questionId);
+
     boolean existsByIdAndArchivedFalse(Integer quizId);
 
     @Query("SELECT q FROM Quiz q JOIN FETCH q.subject JOIN FETCH q.level WHERE q.id = :quizId")
