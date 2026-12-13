@@ -5,7 +5,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import ua.nure.latysh.quizzes.api.attempt.AttemptRepository;
 
 /**
  * Reads run in one read-only transaction so that every statement a request
@@ -30,23 +29,23 @@ import ua.nure.latysh.quizzes.api.attempt.AttemptRepository;
 @Service
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class ResultQueryService {
-    private final AttemptRepository attemptRepository;
+    private final ResultRepository results;
 
-    public ResultQueryService(AttemptRepository attemptRepository) {
-        this.attemptRepository = attemptRepository;
+    public ResultQueryService(ResultRepository results) {
+        this.results = results;
     }
 
     public Page<ResultResponse> findCompletedByUsername(String username, Pageable pageable) {
-        return attemptRepository.findCompletedByUsername(username, pageable)
+        return results.findCompletedByUsername(username, pageable)
                 .map(attempt -> new ResultResponse(
-                        attempt.getId(),
-                        attempt.getQuiz().getId(),
+                        attempt.getAttemptId(),
+                        attempt.getQuizId(),
                         attempt.getQuizName(),
                         attempt.getScore(),
-                        attempt.getEndTime()));
+                        attempt.getCompletedAt()));
     }
 
     public ResultSummary summarizeCompletedByUsername(String username) {
-        return attemptRepository.summarizeCompletedByUsername(username);
+        return results.summarizeCompletedByUsername(username);
     }
 }

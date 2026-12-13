@@ -17,6 +17,14 @@ public interface AnswerRepository extends JpaRepository<Answer, Integer> {
             """)
     List<Answer> findAllByQuestionQuizIdOrderByQuestionIdAndId(@Param("quizId") int quizId);
 
+    @Query("""
+            SELECT a.question.id AS questionId, a.question.text AS questionText,
+                   a.id AS answerId, a.text AS answerText, a.correct AS correct
+            FROM Answer a WHERE a.question.quiz.id = :quizId
+            ORDER BY a.question.id, a.id
+            """)
+    List<QuizAttemptSource.Option> findAttemptOptions(@Param("quizId") int quizId);
+
     @Modifying
     @Query("DELETE FROM Answer a WHERE a.question.id = :questionId")
     void deleteAllByQuestionId(@Param("questionId") int questionId);

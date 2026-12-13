@@ -1,6 +1,7 @@
 package ua.nure.latysh.quizzes.api.attempt;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -15,6 +16,9 @@ import ua.nure.latysh.quizzes.api.quiz.QuestionRepository;
 import ua.nure.latysh.quizzes.api.quiz.QuizAdminService;
 import ua.nure.latysh.quizzes.api.quiz.QuizAdminModels.QuizRequest;
 import ua.nure.latysh.quizzes.api.support.ResourceNotFoundException;
+import ua.nure.latysh.quizzes.api.result.ResultQueryService;
+import ua.nure.latysh.quizzes.api.result.ResultAdminService;
+import ua.nure.latysh.quizzes.api.result.ResultSummary;
 import ua.nure.latysh.quizzes.api.support.ResourceConflictException;
 
 import java.util.List;
@@ -68,6 +72,12 @@ class AttemptCompletionConcurrencyIntegrationTest {
 
     @Autowired
     private QuizAdminService quizzes;
+
+    @Autowired
+    private ResultQueryService resultQueries;
+
+    @Autowired
+    private ResultAdminService resultAdmin;
 
     @Test
     void allowsExactlyOneOfTwoSimultaneousCompletionsToSucceed() throws Exception {
@@ -125,7 +135,27 @@ class AttemptCompletionConcurrencyIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM attempt_questions WHERE attempt_id = ? AND selected = TRUE",
                 Integer.class, attemptId)).isEqualTo(1);
+
+        quizzes.updateQuiz(quizId, new QuizRequest("Renamed concurrency fixture", subjectId,
+                jdbcTemplate.queryForObject("SELECT level_id FROM quizzes WHERE id = ?", Integer.class, quizId), 5));
+        quizzes.deleteQuiz(quizId);
+        var page = resultQueries.findCompletedByUsername(username, PageRequest.of(0, 1));
+        assertThat(page.getTotalElements()).isEqualTo(1);
+        var report = page.getContent().getFirst();
+        assertThat(report.attemptId()).isEqualTo(attemptId);
+        assertThat(report.quizName()).isEqualTo("Concurrency fixture");
+        assertThat(report.score()).isEqualTo(100);
+        assertThat(resultQueries.summarizeCompletedByUsername(username)).isEqualTo(new ResultSummary(1, 100.0, 100));
+        var administrative = resultAdmin.results(report.completedAt(), report.completedAt(), PageRequest.of(0, 1));
+        assertThat(administrative.getTotalElements()).isEqualTo(1);
+        assertThat(administrative.getContent()).singleElement().satisfies(row -> {
+            assertThat(row.attemptId()).isEqualTo(attemptId);
+            assertThat(row.username()).isEqualTo(username);
+            assertThat(row.quizName()).isEqualTo("Concurrency fixture");
+            assertThat(row.completedAt()).isEqualTo(report.completedAt());
+        });
     }
+
     @Test
     void aConcurrentQuizEditCannotUndoArchiving() throws Exception {
         int subjectId = jdbcTemplate.queryForObject("SELECT MIN(id) FROM subjects", Integer.class);

@@ -13,7 +13,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
-public interface UserRepository extends JpaRepository<UserAccount, Integer> {
+public interface UserRepository extends JpaRepository<UserAccount, Integer>, UserLookup {
     /**
      * Fetches the role and status with the account. Both associations are lazy,
      * and the caller that matters most — Spring Security's user lookup during
