@@ -270,6 +270,30 @@ jobs:
       - name: Smoke test DigitalOcean Compose deployment
         run: bash .github/scripts/smoke-digitalocean.sh
 
+  compatibility:
+    name: Browser compatibility with published frontend
+    needs: [candidate, prepare]
+    if: >-
+      always() && !cancelled()
+      && (needs.prepare.result == 'success'
+          || (needs.candidate.result == 'success' && needs.candidate.outputs.reused == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    steps:
+      - name: Verify the checked API archive against the published frontend
+        uses: vitaliilatysh/quizproject-web/.github/actions/verify-image-pair@fb99b8fc9cd929a79f105c1a129b6d8476c2874b
+        with:
+          harness-sha: fb99b8fc9cd929a79f105c1a129b6d8476c2874b
+          backend-image: ghcr.io/vitaliilatysh/quizproject@${{ needs.candidate.outputs.image_digest || needs.prepare.outputs.image_digest }}
+          backend-artifact-id: ${{ needs.candidate.outputs.artifact_id || needs.prepare.outputs.artifact_id }}
+          backend-run-id: ${{ needs.candidate.outputs.run_id || github.run_id }}
+          backend-source-sha: ${{ needs.candidate.outputs.source_sha || github.sha }}
+          cache-run-id: ${{ needs.candidate.outputs.run_id }}
+
   validate-archive:
     name: Validate release archive promotion
     permissions:
@@ -304,7 +328,7 @@ jobs:
   verify:
     name: Container, security and manifests
     if: always()
-    needs: [candidate, checks, prepare, validate-archive]
+    needs: [candidate, checks, prepare, validate-archive, compatibility]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -315,7 +339,9 @@ jobs:
           VALIDATION_RESULT: ${{ needs.validate-archive.result }}
           CANDIDATE_RESULT: ${{ needs.candidate.result }}
           REUSED: ${{ needs.candidate.outputs.reused }}
+          PAIR_RESULT: ${{ needs.compatibility.result }}
         run: |
+          test "$PAIR_RESULT" = success
           if [[ "$REUSED" == true ]]; then
             test "$CANDIDATE_RESULT" = success
             test "$CHECKS_RESULT" = skipped

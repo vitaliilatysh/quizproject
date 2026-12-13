@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ship.sh COMPONENT ENVIRONMENT IMAGE RELEASE  deploys a verified image.
+# ship.sh COMPONENT ENVIRONMENT IMAGE RELEASE [EXPECTED_FRONTEND] deploys a verified image.
 # ship.sh --current-image COMPONENT ENVIRONMENT  prints the image of the active
 # release (nothing before the first deployment), the target of an automatic rollback.
 mode=deploy
@@ -20,6 +20,12 @@ esac
 if [[ "$mode" == deploy ]]; then
   image=${3:?an immutable image is required}
   release=${4:?a release ID is required}
+  expected_frontend=${5:-}
+  if [[ -n "$expected_frontend" ]]; then
+    [[ "$component" == backend ]]
+    [[ "$expected_frontend" == ghcr.io/vitaliilatysh/quizproject-web@sha256:* ]]
+    [[ "${expected_frontend#ghcr.io/vitaliilatysh/quizproject-web@sha256:}" =~ ^[0-9a-f]{64}$ ]]
+  fi
   [[ "$image" == "$repository@sha256:"* ]]
   [[ "${image#"$repository@sha256:"}" =~ ^[0-9a-f]{64}$ ]]
   # An automatic rollback ships the earlier image as a release of its own.
@@ -69,4 +75,4 @@ ssh -p "$port" "${options[@]}" "$target" \
   "test -r '/opt/quizproject/$environment/$component/.env' && mkdir -m 700 -p '$directory'"
 scp -P "$port" "${options[@]}" "${files[@]}" "$target:$directory/"
 ssh -p "$port" "${options[@]}" "$target" \
-  "bash '$directory/rollout.sh' '$component' '$environment' '$image'"
+  "bash '$directory/rollout.sh' '$component' '$environment' '$image' '${expected_frontend:-}'"

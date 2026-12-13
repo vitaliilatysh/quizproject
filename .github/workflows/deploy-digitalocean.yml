@@ -78,7 +78,8 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      actions: read
+      # Dispatch only this repository's exact-pair browser workflow on a miss.
+      actions: write
       packages: read
     # Job-level, so only runs that passed the eligibility job join the queue.
     concurrency:
@@ -186,6 +187,20 @@ jobs:
             echo "SUPERSEDED_BY=${HEAD_SHA}" >> "$GITHUB_ENV"
           fi
 
+      - name: Verify compatibility with the running frontend
+        if: env.DEPLOY_ENV == 'production' && env.SUPERSEDED_BY == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          FRONTEND_REF="$(bash deploy/digitalocean/ship.sh --current-image frontend "$DEPLOY_ENV")"
+          python3 -B .github/scripts/verify_frontend_compatibility.py \
+            --repo "$GITHUB_REPOSITORY" --workflow-sha "$DEPLOY_SHA" \
+            --backend-image "$DIGEST_REF" --frontend-image "$FRONTEND_REF" --wait-seconds 900
+          echo "EXPECTED_FRONTEND_IMAGE=$FRONTEND_REF" >> "$GITHUB_ENV"
+
       # The fallback is whatever production runs right now, and the baseline
       # says whether it was healthy. Only a rollout that turns a healthy
       # production unhealthy is rolled back; an outage that predates it, or
@@ -219,7 +234,7 @@ jobs:
         shell: bash
         run: |
           bash deploy/digitalocean/ship.sh backend "$DEPLOY_ENV" "$DIGEST_REF" \
-            "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "${EXPECTED_FRONTEND_IMAGE:-}"
 
       # Container health checks already passed inside the rollout; this one
       # goes through the public edge, the way users reach the service.
