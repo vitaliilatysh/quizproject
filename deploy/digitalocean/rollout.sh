@@ -4,6 +4,12 @@ set -euo pipefail
 component=${1:?backend or frontend is required}
 environment=${2:?staging or production is required}
 image=${3:?an immutable image is required}
+expected_frontend=${4:-}
+if [[ -n "$expected_frontend" ]]; then
+  [[ "$component" == backend ]]
+  [[ "$expected_frontend" == ghcr.io/vitaliilatysh/quizproject-web@sha256:* ]]
+  [[ "${expected_frontend#ghcr.io/vitaliilatysh/quizproject-web@sha256:}" =~ ^[0-9a-f]{64}$ ]]
+fi
 case "$component" in
   backend) repository=ghcr.io/vitaliilatysh/quizproject; service=api ;;
   frontend) repository=ghcr.io/vitaliilatysh/quizproject-web; service=web ;;
@@ -53,6 +59,13 @@ fi
 # frontend jobs on the host. Both copies use the same environment-level lock.
 exec 9>"$base/$environment/.deploy.lock"
 flock --exclusive --wait 600 9
+if [[ -n "$expected_frontend" ]]; then
+  active_frontend=$(sed -n 's/^APP_IMAGE=//p' "$base/$environment/frontend/current/image.env")
+  if [[ "$active_frontend" != "$expected_frontend" ]]; then
+    echo 'Frontend changed after browser verification; retry against the current pair.' >&2
+    exit 1
+  fi
+fi
 previous=''
 if [[ -e "$root/current" || -L "$root/current" ]]; then
   [[ -L "$root/current" ]]

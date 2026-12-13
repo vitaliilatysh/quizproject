@@ -33,7 +33,7 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertIn('--image-digest "${DIGEST_REF##*@}"', gate)
         self.assertIn('> "$RUNNER_TEMP/verified-signatures.json"', workflow)
         self.assertEqual(["ci.yml","sonarqube.yml","container.yml"], re.findall(r"--workflow (\S+)", gate))
-        self.assertIn("  actions: read\n", workflow)
+        self.assertIn("  actions: write\n", workflow)
         self.assertLess(workflow.index("Verify the image signature"), workflow.index(gate))
         self.assertLess(workflow.index(gate), workflow.index("Deploy the verified image over SSH"))
 

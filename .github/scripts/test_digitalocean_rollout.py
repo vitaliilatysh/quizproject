@@ -55,8 +55,8 @@ if release=="2-1" and command==os.environ.get("FAKE_FAIL"): sys.exit(1)
         (directory/"image.env").chmod(0o644)
         return directory
 
-    def run_release(self,image=IMAGE):
-        return subprocess.run(["bash",str(self.release/"rollout.sh"),COMPONENT,"production",image],
+    def run_release(self,image=IMAGE,expected_frontend=""):
+        return subprocess.run(["bash",str(self.release/"rollout.sh"),COMPONENT,"production",image,expected_frontend],
                               env=self.env,text=True,capture_output=True,timeout=10)
 
     def calls(self):
@@ -66,6 +66,44 @@ if release=="2-1" and command==os.environ.get("FAKE_FAIL"): sys.exit(1)
         previous=self.make_release("1-1")
         (self.root/"current").symlink_to(previous)
         return previous
+
+    def frontend(self, image):
+        current = self.base / "production/frontend/current"
+        current.mkdir(parents=True, exist_ok=True)
+        (current / "image.env").write_text("APP_IMAGE=" + image + "\n")
+
+    def test_only_the_checked_frontend_pair_can_activate(self):
+        frontend = "ghcr.io/vitaliilatysh/quizproject-web@sha256:" + "c" * 64
+        self.frontend(frontend)
+        result = self.run_release(expected_frontend=frontend)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "current").resolve(), self.release)
+
+    def test_frontend_change_while_waiting_for_the_host_lock_blocks_activation(self):
+        frontend = "ghcr.io/vitaliilatysh/quizproject-web@sha256:" + "c" * 64
+        self.frontend(frontend)
+        previous = self.previous()
+        with (self.base / "production/.deploy.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            process = subprocess.Popen(["bash", str(self.release / "rollout.sh"), COMPONENT,
+                                        "production", IMAGE, frontend], env=self.env, text=True,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                time.sleep(0.15)
+                self.assertIsNone(process.poll())
+                self.frontend(frontend.replace("c" * 64, "d" * 64))
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                stdout, stderr = process.communicate(timeout=10)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn("Frontend changed", stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual((self.root / "current").resolve(), previous)
+
+    def test_frontend_guard_rejects_a_mutable_reference(self):
+        result = self.run_release(expected_frontend="ghcr.io/vitaliilatysh/quizproject-web:main")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
 
     def test_success_activates_only_after_health_checks_without_logging_secrets(self):
         result=self.run_release()

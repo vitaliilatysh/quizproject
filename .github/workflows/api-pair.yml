@@ -1,0 +1,36 @@
+name: API and deployed frontend compatibility
+on:
+  workflow_dispatch:
+    inputs:
+      backend_image:
+        description: Immutable signed backend image
+        required: true
+        type: string
+      frontend_image:
+        description: Immutable signed deployed frontend image
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  packages: read
+jobs:
+  images:
+    name: Browser tests against the exact production image pair
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate immutable production inputs
+        shell: bash
+        env:
+          BACKEND_IMAGE: ${{ inputs.backend_image }}
+          FRONTEND_IMAGE: ${{ inputs.frontend_image }}
+        run: |
+          [[ "$BACKEND_IMAGE" =~ ^ghcr.io/vitaliilatysh/quizproject@sha256:[0-9a-f]{64}$ ]]
+          [[ "$FRONTEND_IMAGE" =~ ^ghcr.io/vitaliilatysh/quizproject-web@sha256:[0-9a-f]{64}$ ]]
+      - name: Verify both published images
+        uses: vitaliilatysh/quizproject-web/.github/actions/verify-image-pair@fb99b8fc9cd929a79f105c1a129b6d8476c2874b
+        with:
+          harness-sha: fb99b8fc9cd929a79f105c1a129b6d8476c2874b
+          backend-image: ${{ inputs.backend_image }}
+          frontend-image: ${{ inputs.frontend_image }}

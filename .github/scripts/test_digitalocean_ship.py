@@ -71,6 +71,16 @@ sys.stdout.write(os.environ.get("FAKE_OUTPUT",""))
         self.assertIn("/releases/123-1-rollback", calls[-1][-1])
         self.assertNotIn("test-only-key", json.dumps(calls) + result.stdout + result.stderr)
 
+    def test_expected_frontend_is_validated_before_ssh_and_passed_to_rollout(self):
+        frontend = "ghcr.io/vitaliilatysh/quizproject-web@sha256:" + "c" * 64
+        for invalid in (frontend + ";false", frontend.replace("@sha256:", ":"), IMAGE):
+            with self.subTest(invalid=invalid):
+                self.assertNotEqual(self.ship(COMPONENT, "production", IMAGE, "123-1", invalid).returncode, 0)
+                self.assertEqual(self.calls(), [])
+        result = self.ship(COMPONENT, "production", IMAGE, "123-1", frontend)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.calls()[-1][-1].endswith("'" + frontend + "'"))
+
     def test_release_ids_and_images_are_still_validated(self):
         for args in ((COMPONENT, "production", IMAGE, "123-1-other"),
                      (COMPONENT, "production", IMAGE, "../123-1"),

@@ -148,7 +148,7 @@ class ContainerGateTest(unittest.TestCase):
 
     def execute(self, **changes):
         env = {**os.environ, "CHECKS_RESULT": "success", "PREPARE_RESULT": "success",
-               "VALIDATION_RESULT": "success", "GITHUB_REF": "refs/pull/1/merge",
+               "VALIDATION_RESULT": "success", "PAIR_RESULT": "success", "GITHUB_REF": "refs/pull/1/merge",
                "GITHUB_EVENT_NAME": "pull_request", **changes}
         env = {"REUSED": "false", "CANDIDATE_RESULT": "skipped", **env}
         return subprocess.run(["bash", "-euo", "pipefail", "-c", self.script], env=env,
@@ -156,7 +156,7 @@ class ContainerGateTest(unittest.TestCase):
 
     def test_required_check_covers_preparation_and_pr_promotion(self):
         self.assertIn("if: always()", self.gate)
-        self.assertIn("needs: [candidate, checks, prepare, validate-archive]", self.gate)
+        self.assertIn("needs: [candidate, checks, prepare, validate-archive, compatibility]", self.gate)
         self.assertIn("name: Container, security and manifests", self.gate)
         publish = self.workflow.split("\n  publish:\n", 1)[1]
         self.assertIn("needs: [verify, prepare, candidate]", publish)
@@ -168,7 +168,7 @@ class ContainerGateTest(unittest.TestCase):
 
     def test_failure_cancellation_and_skip_cannot_approve_pr_or_feature_dispatch(self):
         self.assertEqual(0, self.execute())
-        for key in ("CHECKS_RESULT", "PREPARE_RESULT", "VALIDATION_RESULT"):
+        for key in ("CHECKS_RESULT", "PREPARE_RESULT", "VALIDATION_RESULT", "PAIR_RESULT"):
             for result in ("failure", "cancelled", "skipped", ""):
                 with self.subTest(job=key, result=result):
                     self.assertNotEqual(0, self.execute(**{key: result}))
@@ -188,7 +188,7 @@ class ContainerGateTest(unittest.TestCase):
                   "PREPARE_RESULT": "skipped", "VALIDATION_RESULT": "skipped",
                   "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "push"}
         self.assertEqual(0, self.execute(**reused))
-        for key in ("CANDIDATE_RESULT", "CHECKS_RESULT", "PREPARE_RESULT"):
+        for key in ("CANDIDATE_RESULT", "CHECKS_RESULT", "PREPARE_RESULT", "PAIR_RESULT"):
             with self.subTest(key=key):
                 changed = {**reused, key: "failure"}
                 self.assertNotEqual(0, self.execute(**changed))

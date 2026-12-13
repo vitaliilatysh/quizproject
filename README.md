@@ -262,6 +262,11 @@ integration-тести з власним Testcontainers-стеком та пер
 У PR та ручних запусках з інших гілок копіювання перевіряється локально в OCI layout.
 Публікація дозволена лише з `main`. Тимчасовий artifact зберігається один день.
 
+Container delivery також перевіряє OCI-кандидат із підписаним образом фронту через
+Playwright. Перед production gate звіряє результат із фактично запущеним фронтом;
+rollout повторює перевірку digest під спільним серверним блокуванням.
+Точні умови кешування й повторних перевірок: [image-pair gate](docs/image-pair-gate.md).
+
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
 Гейт покриття залишається в CI. Повний Sonar-аналіз використовує JaCoCo для Java
 та `build/python-coverage.xml` для deployment/automation-скриптів.
