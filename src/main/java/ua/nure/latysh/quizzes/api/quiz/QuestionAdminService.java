@@ -57,7 +57,7 @@ public class QuestionAdminService {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public QuestionResponse createQuestion(int quizId, QuestionRequest request) {
-        Quiz quiz = quizRepository.findById(quizId)
+        Quiz quiz = quizRepository.findByIdForUpdate(quizId)
                 .filter(value -> !value.isArchived())
                 .orElseThrow(() -> ResourceErrors.missing("Quiz", quizId));
         validateAnswers(request.answers());
@@ -72,8 +72,7 @@ public class QuestionAdminService {
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public QuestionResponse updateQuestion(int questionId, QuestionRequest request) {
         validateAnswers(request.answers());
-        Question question = questionRepository.findByIdAndQuiz_ArchivedFalse(questionId)
-                .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
+        Question question = lockEditableQuestion(questionId);
         question.setQuestion(request.text().trim());
         List<Answer> answers = answerRepository.findAllByQuestion_IdOrderByIdAsc(questionId);
         if (answers.size() != ANSWERS_PER_QUESTION) {
@@ -92,10 +91,19 @@ public class QuestionAdminService {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public void deleteQuestion(int questionId) {
-        questionRepository.findByIdAndQuiz_ArchivedFalse(questionId)
-                .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
+        lockEditableQuestion(questionId);
         answerRepository.deleteAllByQuestionId(questionId);
         questionRepository.deleteById(questionId);
+    }
+
+    private Question lockEditableQuestion(int questionId) {
+        // Every content writer shares the quiz lock with update/archive. The
+        // lookup itself is a locking read: a plain question lookup first would
+        // establish a stale REPEATABLE_READ snapshot while waiting for the lock.
+        quizRepository.findByQuestionIdForUpdate(questionId)
+                .filter(quiz -> !quiz.isArchived())
+                .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
+        return questionRepository.getReferenceById(questionId);
     }
 
     /**

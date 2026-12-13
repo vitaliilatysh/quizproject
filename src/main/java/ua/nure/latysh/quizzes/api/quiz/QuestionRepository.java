@@ -6,12 +6,9 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 public interface QuestionRepository extends JpaRepository<Question, Integer> {
     List<Question> findAllByQuiz_IdOrderByIdAsc(Integer quizId);
-
-    Optional<Question> findByIdAndQuiz_ArchivedFalse(Integer questionId);
 
     long countByQuiz_Id(Integer quizId);
 
