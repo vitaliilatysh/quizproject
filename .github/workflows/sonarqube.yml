@@ -154,7 +154,7 @@ jobs:
         if: steps.access.outputs.available == 'true'
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: ./gradlew jacocoTestCoverageVerification sonar --no-daemon
+        run: ./gradlew --init-script .github/sonar.init.gradle jacocoTestCoverageVerification sonar --no-daemon
 
       - name: Record checked PR source
         if: github.event_name == 'pull_request' && success() && steps.access.outputs.available == 'true'

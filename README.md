@@ -266,7 +266,11 @@ SonarCloud потребує `SONAR_TOKEN`; job пропускається для
 Гейт покриття залишається в CI. Повний Sonar-аналіз використовує JaCoCo для Java
 та `build/python-coverage.xml` для deployment/automation-скриптів.
 Для ручного аналізу запустіть **SonarQube analysis → Run workflow**;
-для повторення локально відтворіть обидва кроки збору покриття з workflow перед `sonar`.
+для повторення локально відтворіть обидва кроки збору покриття з workflow, потім виконайте
+`./gradlew --init-script .github/sonar.init.gradle jacocoTestCoverageVerification sonar`.
+Sonar-плагін і його налаштування підключаються лише цим init script; звичайні
+`check`, `integrationTest` і `bootJar` не завантажують scanner. Обов’язковий
+Sonar quality gate у workflow збережений.
 
 Dependabot auto-merge вмикає рідний auto-merge GitHub лише для patch- і minor-оновлень
 (за `update-type` з `dependabot/fetch-metadata`); major-оновлення лишаються відкритими для ручного рев'ю.
