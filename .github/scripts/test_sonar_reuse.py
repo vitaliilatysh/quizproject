@@ -22,6 +22,19 @@ class SonarReuseTest(unittest.TestCase):
         return subprocess.run(["bash", "-euo", "pipefail", "-c", self.script],
                               env=env, capture_output=True, timeout=5).returncode
 
+    def test_scanner_resolution_is_separate_from_unit_and_package_builds(self):
+        build = (ROOT / "build.gradle").read_text()
+        init = (ROOT / ".github/sonar.init.gradle").read_text()
+        self.assertNotIn("org.sonarqube", build)
+        self.assertNotIn("sonar {", build)
+        self.assertIn("sonarqube-gradle-plugin:7.6.0.18749", init)
+        self.assertIn("apply plugin: org.sonarqube.gradle.SonarQubePlugin", init)
+        self.assertIn("'sonar.qualitygate.wait', 'true'", init)
+        self.assertIn("'sonar.gradle.scanAll', 'true'", init)
+        self.assertIn("'sonar.python.coverage.reportPaths', 'build/python-coverage.xml'", init)
+        self.assertIn("dependsOn tasks.named('jacocoTestReport')", init)
+        self.assertIn("--init-script .github/sonar.init.gradle jacocoTestCoverageVerification sonar", self.workflow)
+
     def test_full_or_proven_analysis_is_required(self):
         self.assertEqual(0, self.execute())
         for result in ("failure", "cancelled", "skipped", ""):
