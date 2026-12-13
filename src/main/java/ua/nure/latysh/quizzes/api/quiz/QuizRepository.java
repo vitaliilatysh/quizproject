@@ -41,7 +41,7 @@ public interface QuizRepository extends JpaRepository<Quiz, Integer>, JpaSpecifi
     @Query("SELECT q FROM Quiz q WHERE q.id = :quizId")
     Optional<Quiz> findByIdForUpdate(@Param("quizId") int quizId);
 
-    /** Resolve the owning quiz with a current locking read, before opening an MVCC snapshot. */
+    /** Share the quiz update/archive lock with a writer addressed by question ID. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT question.quiz FROM Question question WHERE question.id = :questionId")
     Optional<Quiz> findByQuestionIdForUpdate(@Param("questionId") int questionId);

@@ -74,7 +74,7 @@ public class QuestionAdminService {
         validateAnswers(request.answers());
         Question question = lockEditableQuestion(questionId);
         question.setQuestion(request.text().trim());
-        List<Answer> answers = answerRepository.findAllByQuestion_IdOrderByIdAsc(questionId);
+        List<Answer> answers = answerRepository.findAllByQuestionIdForUpdate(questionId);
         if (answers.size() != ANSWERS_PER_QUESTION) {
             throw new ResourceConflictException("Question " + questionId
                     + " does not contain exactly " + ANSWERS_PER_QUESTION + " answers");
@@ -97,13 +97,14 @@ public class QuestionAdminService {
     }
 
     private Question lockEditableQuestion(int questionId) {
-        // Every content writer shares the quiz lock with update/archive. The
-        // lookup itself is a locking read: a plain question lookup first would
-        // establish a stale REPEATABLE_READ snapshot while waiting for the lock.
+        // Every content writer shares the quiz lock with update/archive.
+        // Question and answer reads must also be current locking reads: an
+        // existing REPEATABLE_READ snapshot can predate acquiring the quiz lock.
         quizRepository.findByQuestionIdForUpdate(questionId)
                 .filter(quiz -> !quiz.isArchived())
                 .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
-        return questionRepository.getReferenceById(questionId);
+        return questionRepository.findByIdForUpdate(questionId)
+                .orElseThrow(() -> ResourceErrors.missing(QUESTION_RESOURCE, questionId));
     }
 
     /**
