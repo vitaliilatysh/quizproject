@@ -5,7 +5,8 @@ existing signature, release, compatibility and health checks. A separate
 `Report deployment timing` job then writes the Actions summary and a JSON
 artifact named `deployment-metrics-<run id>-<attempt>`, retained for 90 days.
 It has read-only repository/Actions/PR permissions and no production environment
-or SSH credentials. Reporting errors do not change the rollout result.
+or SSH credentials. Reporting code is checked out explicitly from this
+repository's trusted `main` branch. Reporting errors do not change the rollout result.
 
 The report reads timestamps from the deployment attempt's own jobs API, with
 second precision. It measures image pull, signature verification, release checks,

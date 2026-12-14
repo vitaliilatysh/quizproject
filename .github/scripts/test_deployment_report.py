@@ -180,8 +180,9 @@ class DeploymentReportTest(unittest.TestCase):
         data = report.build_report(REPO, SHA, 123, 1, f.context, fetch)
         self.assertEqual(data["outcome"], "skipped")
         self.assertIsNone(data["deployed_at"])
+        duplicate_steps = {"steps": [step("rollout"), step("rollout")]}
         with self.assertRaises(ValueError):
-            report.phases_of({"steps": [step("rollout"), step("rollout")]})
+            report.phases_of(duplicate_steps)
         fetch = mock.Mock(side_effect=[f.run, {"total_count": 2, "jobs": [f.job, f.job]}])
         with self.assertRaises(ValueError):
             report.build_report(REPO, SHA, 123, 1, f.context, fetch)
@@ -267,7 +268,8 @@ class DeploymentReportTest(unittest.TestCase):
         self.assertNotIn("secrets.", timing)
         self.assertNotIn("actions: write", timing)
         self.assertNotIn("environment:", timing)
-        self.assertIn("ref: ${{ github.workflow_sha }}", timing)
+        self.assertIn("repository: ${{ github.repository }}", timing)
+        self.assertIn("ref: main", timing)
         self.assertIn("deployment-metrics-${{ github.run_id }}-${{ github.run_attempt }}", timing)
         self.assertIn("retention-days: 90", timing)
         deploy = workflow.split("\n  deploy:\n", 1)[1].split("\n  timing:\n", 1)[0]
