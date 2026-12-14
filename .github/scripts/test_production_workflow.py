@@ -74,7 +74,7 @@ class ProductionWorkflowTest(unittest.TestCase):
     def test_deploy_checks_out_only_the_commit_eligibility_vouched_for(self):
         workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
         self.assertIn("permissions: {}\n", workflow)
-        deploy = workflow[workflow.index("\n  deploy:\n"):]
+        deploy = workflow[workflow.index("\n  deploy:\n"):].split("\n  timing:\n", 1)[0]
         self.assertIn("DEPLOY_SHA: ${{ needs.eligibility.outputs.sha }}", deploy)
         checkout = next(step for step in deploy.split("      - name: ")
                         if step.startswith("Check out the commit being deployed\n"))
