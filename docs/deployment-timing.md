@@ -7,6 +7,9 @@ artifact named `deployment-metrics-<run id>-<attempt>`, retained for 90 days.
 It has read-only repository/Actions/PR permissions and no production environment
 or SSH credentials. Reporting code is checked out explicitly from this
 repository's trusted `main` branch. Reporting errors do not change the rollout result.
+The reporting job explicitly accepts manual dispatches or main-branch push/manual
+deliveries from this non-fork repository; its checkout uses the fixed repository
+name and `main` ref, independent of workflow-run payload revisions.
 
 The report reads timestamps from the deployment attempt's own jobs API, with
 second precision. It measures image pull, signature verification, release checks,

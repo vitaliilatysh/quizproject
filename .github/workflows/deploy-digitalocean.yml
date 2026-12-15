@@ -316,7 +316,14 @@ jobs:
   timing:
     name: Report deployment timing
     needs: [eligibility, deploy]
-    if: always() && needs.eligibility.result == 'success'
+    if: >-
+      always() && needs.eligibility.result == 'success'
+      && (github.event_name == 'workflow_dispatch'
+          || (github.event.workflow_run.head_repository.fork == false
+              && github.event.workflow_run.head_repository.full_name == github.repository
+              && github.event.workflow_run.head_branch == 'main'
+              && (github.event.workflow_run.event == 'push'
+                  || github.event.workflow_run.event == 'workflow_dispatch')))
     # Reporting must never turn a successful rollout into a failed deployment.
     continue-on-error: true
     runs-on: ubuntu-latest
@@ -329,7 +336,7 @@ jobs:
       - name: Check out reporting code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ github.repository }}
+          repository: vitaliilatysh/quizproject
           ref: main
           persist-credentials: false
 
