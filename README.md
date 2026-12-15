@@ -267,6 +267,11 @@ Playwright. Перед production gate звіряє результат із фа
 rollout повторює перевірку digest під спільним серверним блокуванням.
 Точні умови кешування й повторних перевірок: [image-pair gate](docs/image-pair-gate.md).
 
+Після деплою окремий job формує [звіт про тривалість](docs/deployment-timing.md):
+час від мержа до продакшну, очікування до поточної спроби, rollout та окремі
+перевірки. JSON artifact зберігається 90 днів; повтори, пропуски й відкати мають
+окремі статуси. Формування звіту виконується після завершення rollout.
+
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
 Гейт покриття залишається в CI. Повний Sonar-аналіз використовує JaCoCo для Java
 та `build/python-coverage.xml` для deployment/automation-скриптів.

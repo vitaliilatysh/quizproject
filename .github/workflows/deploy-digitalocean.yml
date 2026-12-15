@@ -76,6 +76,8 @@ jobs:
     runs-on: ubuntu-latest
     # The release gate may wait for sibling checks (E2E, Sonar) to finish.
     timeout-minutes: 45
+    outputs:
+      report_context: ${{ steps.report-context.outputs.context }}
     permissions:
       contents: read
       # Dispatch only this repository's exact-pair browser workflow on a miss.
@@ -169,6 +171,7 @@ jobs:
             --image-digest "${DIGEST_REF##*@}" \
             --wait-seconds 1500 \
             --workflow ci.yml --workflow sonarqube.yml --workflow container.yml
+          echo "DEPLOY_IMAGE_SHA=$IMAGE_SHA" >> "$GITHUB_ENV"
 
       # Checked again here: the branch may have moved while this run waited in
       # the queue or at the release gate, and an older run must not roll
@@ -303,3 +306,51 @@ jobs:
             fi
             echo "Result: ${RESULT}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Export deployment report context
+        id: report-context
+        if: always()
+        continue-on-error: true
+        run: python3 -B .github/scripts/deployment_report.py context
+
+  timing:
+    name: Report deployment timing
+    needs: [eligibility, deploy]
+    if: >-
+      always() && needs.eligibility.result == 'success'
+      && (github.event_name == 'workflow_dispatch'
+          || (github.event.workflow_run.head_repository.fork == false
+              && github.event.workflow_run.head_repository.full_name == github.repository
+              && github.event.workflow_run.head_branch == 'main'
+              && (github.event.workflow_run.event == 'push'
+                  || github.event.workflow_run.event == 'workflow_dispatch')))
+    # Reporting must never turn a successful rollout into a failed deployment.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Check out reporting code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: vitaliilatysh/quizproject
+          ref: main
+          persist-credentials: false
+
+      - name: Build the deployment timing report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SHA: ${{ needs.eligibility.outputs.sha || github.event.workflow_run.head_sha || github.sha }}
+          DEPLOY_CONTEXT: ${{ needs.deploy.outputs.report_context }}
+        run: python3 -B .github/scripts/deployment_report.py report
+
+      - name: Keep structured deployment metrics
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deployment-metrics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: deployment-metrics.json
+          if-no-files-found: error
+          retention-days: 90
