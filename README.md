@@ -282,6 +282,13 @@ Sonar-плагін і його налаштування підключаютьс
 `check`, `integrationTest` і `bootJar` не завантажують scanner. Обов’язковий
 Sonar quality gate у workflow збережений.
 
+Sonar має окремий кеш залежностей Gradle та аналізаторів `~/.sonar/cache`.
+Він не конкурує з unit-тестами за спільний незмінний кеш без scanner-залежностей.
+Успішний аналіз у `main` оновлює кеш для поточного коміту; PR лише читають його.
+Ключ враховує JDK action, wrapper, build/lock-файли та Sonar init script.
+Відсутність кешу запускає звичайне завантаження; результат quality gate залишається
+обов’язковим.
+
 Dependabot auto-merge вмикає рідний auto-merge GitHub лише для patch- і minor-оновлень
 (за `update-type` з `dependabot/fetch-metadata`); major-оновлення лишаються відкритими для ручного рев'ю.
 GitHub робить squash, коли пройдуть усі перевірки, які вимагає ruleset гілки `main`.

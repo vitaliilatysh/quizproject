@@ -89,6 +89,25 @@ jobs:
       - name: Set up Java and Gradle
         if: steps.access.outputs.available == 'true'
         uses: ./.github/actions/setup-java-gradle
+        with:
+          cache-disabled: 'true'
+
+      # The shared basic Gradle cache is immutable: a unit-test job can save it
+      # before any scanner dependencies exist. Keep Sonar's complete dependency
+      # state separate, including downloaded analyzers. Only main writes it.
+      - name: Restore Sonar dependencies and analyzers
+        id: sonar-cache
+        if: steps.access.outputs.available == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.sonar/cache
+          key: sonar-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'gradle.lockfile', 'gradle/wrapper/gradle-wrapper.properties', '.github/sonar.init.gradle', '.github/actions/setup-java-gradle/action.yml') }}-${{ github.sha }}
+          restore-keys: |
+            sonar-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'gradle.lockfile', 'gradle/wrapper/gradle-wrapper.properties', '.github/sonar.init.gradle', '.github/actions/setup-java-gradle/action.yml') }}-
 
       # See ci.yml: the committed lockfiles are enforced by the build itself.
       # Never regenerate them here.
@@ -155,6 +174,22 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: ./gradlew --init-script .github/sonar.init.gradle jacocoTestCoverageVerification sonar --no-daemon
+
+      # A new main revision can refresh the analyzers without changing the
+      # dependency fingerprint. PRs only restore main's compatible cache.
+      - name: Save Sonar dependencies and analyzers
+        if: >-
+          success() && steps.access.outputs.available == 'true'
+          && github.ref == 'refs/heads/main'
+          && steps.sonar-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.sonar/cache
+          key: ${{ steps.sonar-cache.outputs.cache-primary-key }}
 
       - name: Record checked PR source
         if: github.event_name == 'pull_request' && success() && steps.access.outputs.available == 'true'
