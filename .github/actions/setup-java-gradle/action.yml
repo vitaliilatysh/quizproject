@@ -4,6 +4,11 @@ description: >-
   ci.yml and sonarqube.yml both need this pair, and keeping it in one place also
   keeps the pinned action SHAs in one place for Dependabot to maintain.
 
+inputs:
+  cache-disabled:
+    description: Disable the shared cache when a job manages its own dependency cache.
+    default: 'false'
+
 runs:
   using: composite
   steps:
@@ -17,4 +22,5 @@ runs:
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
       with:
         cache-provider: basic
+        cache-disabled: ${{ inputs.cache-disabled }}
         validate-wrappers: true
