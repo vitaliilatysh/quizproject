@@ -6,7 +6,7 @@ description: >-
 
 inputs:
   cache-disabled:
-    description: Disable the shared cache when a job manages its own dependency cache.
+    description: Disable dependency caching when a job manages its own cache.
     default: 'false'
 
 runs:
@@ -22,5 +22,54 @@ runs:
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
       with:
         cache-provider: basic
-        cache-disabled: ${{ inputs.cache-disabled }}
+        # Basic caching can save after a failed build. The cache below uses
+        # actions/cache's success-only post step instead.
+        cache-disabled: 'true'
         validate-wrappers: true
+
+    - name: Select dependency cache policy
+      id: cache
+      if: inputs.cache-disabled != 'true'
+      shell: bash
+      env:
+        CACHE_REF: ${{ github.ref }}
+        CACHE_EVENT: ${{ github.event_name }}
+        CACHE_PLATFORM: ${{ runner.os }}-${{ runner.arch }}
+        CACHE_JOB: ${{ github.job }}
+        CACHE_HASH: ${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'gradle.lockfile', 'gradle/wrapper/gradle-wrapper.properties', 'gradle/*.versions.toml', 'gradle/verification-metadata.xml', '.github/actions/setup-java-gradle/action.yml') }}
+      run: |
+        mode=read-only
+        if [[ "$CACHE_REF" == refs/heads/main && ( "$CACHE_EVENT" == push || "$CACHE_EVENT" == workflow_dispatch ) ]]; then
+          mode=write
+        fi
+        {
+          echo "mode=$mode"
+          echo "prefix=gradle-v2-$CACHE_PLATFORM-$CACHE_JOB-$CACHE_HASH"
+        } >> "$GITHUB_OUTPUT"
+
+    # The pinned action saves only when the entire job succeeds (post-if:
+    # success()). Job-specific keys prevent the unit and integration caches
+    # competing; the revision suffix lets successful main jobs refresh them.
+    - name: Cache dependencies after a successful main job
+      if: steps.cache.outputs.mode == 'write'
+      continue-on-error: true
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ steps.cache.outputs.prefix }}-${{ github.sha }}
+        restore-keys: |
+          ${{ steps.cache.outputs.prefix }}-
+
+    - name: Restore dependencies without writing a cache
+      if: steps.cache.outputs.mode == 'read-only'
+      continue-on-error: true
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ steps.cache.outputs.prefix }}-${{ github.sha }}
+        restore-keys: |
+          ${{ steps.cache.outputs.prefix }}-

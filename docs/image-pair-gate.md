@@ -32,3 +32,7 @@ The harness tests linux/amd64, matching the production Droplet. Both release
 platforms still pass the existing archive validation. Frontend revision tests and
 both actual images run behind a disposable same-origin proxy; no Vite-built
 application substitutes for the shipped frontend.
+
+The pinned harness installs browser dependencies and starts disposable image
+fixtures concurrently. Both processes must succeed before the full Playwright
+suite begins; evidence still binds the exact image pair and harness revision.

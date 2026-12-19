@@ -49,7 +49,8 @@ class SonarReuseTest(unittest.TestCase):
         self.assertIn("cache-disabled: 'true'", setup)
         action = (ROOT / ".github/actions/setup-java-gradle/action.yml").read_text()
         self.assertIn("default: 'false'", action)
-        self.assertIn("cache-disabled: ${{ inputs.cache-disabled }}", action)
+        self.assertIn("cache-disabled: 'true'", action)
+        self.assertIn("if: inputs.cache-disabled != 'true'", action)
         restore = self.workflow.split("      - name: Restore Sonar dependencies and analyzers\n", 1)[1].split("      - name:", 1)[0]
         key = restore.split("          key: ", 1)[1].splitlines()[0]
         prefixes = [line.strip() for line in restore.split("          restore-keys: |\n", 1)[1].splitlines()
