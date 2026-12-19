@@ -29,8 +29,8 @@ jobs:
           [[ "$BACKEND_IMAGE" =~ ^ghcr.io/vitaliilatysh/quizproject@sha256:[0-9a-f]{64}$ ]]
           [[ "$FRONTEND_IMAGE" =~ ^ghcr.io/vitaliilatysh/quizproject-web@sha256:[0-9a-f]{64}$ ]]
       - name: Verify both published images
-        uses: vitaliilatysh/quizproject-web/.github/actions/verify-image-pair@fb99b8fc9cd929a79f105c1a129b6d8476c2874b
+        uses: vitaliilatysh/quizproject-web/.github/actions/verify-image-pair@d864cbaa7965e2e34433ccef082c4e6564858b6f
         with:
-          harness-sha: fb99b8fc9cd929a79f105c1a129b6d8476c2874b
+          harness-sha: d864cbaa7965e2e34433ccef082c4e6564858b6f
           backend-image: ${{ inputs.backend_image }}
           frontend-image: ${{ inputs.frontend_image }}
