@@ -11,7 +11,7 @@ from verify_release import check_inputs
 
 WORKFLOW = "api-pair.yml"
 WORKFLOWS = ("container.yml", WORKFLOW)
-HARNESS_SHA = "fb99b8fc9cd929a79f105c1a129b6d8476c2874b"
+HARNESS_SHA = "d864cbaa7965e2e34433ccef082c4e6564858b6f"
 BACKEND = "ghcr.io/vitaliilatysh/quizproject"
 FRONTEND = BACKEND + "-web"
 
