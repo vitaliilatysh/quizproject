@@ -285,9 +285,9 @@ jobs:
       packages: read
     steps:
       - name: Verify the checked API archive against the published frontend
-        uses: vitaliilatysh/quizproject-web/.github/actions/verify-image-pair@fb99b8fc9cd929a79f105c1a129b6d8476c2874b
+        uses: vitaliilatysh/quizproject-web/.github/actions/verify-image-pair@d864cbaa7965e2e34433ccef082c4e6564858b6f
         with:
-          harness-sha: fb99b8fc9cd929a79f105c1a129b6d8476c2874b
+          harness-sha: d864cbaa7965e2e34433ccef082c4e6564858b6f
           backend-image: ghcr.io/vitaliilatysh/quizproject@${{ needs.candidate.outputs.image_digest || needs.prepare.outputs.image_digest }}
           backend-artifact-id: ${{ needs.candidate.outputs.artifact_id || needs.prepare.outputs.artifact_id }}
           backend-run-id: ${{ needs.candidate.outputs.run_id || github.run_id }}
