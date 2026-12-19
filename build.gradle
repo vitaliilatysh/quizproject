@@ -72,7 +72,7 @@ dependencies {
     // The logback integration is what reports 5xx — ApiExceptionHandler's
     // catch-all logs every unhandled exception at ERROR, and that log line
     // becomes the Sentry event (with the stack trace and correlation id MDC).
-    implementation platform('io.sentry:sentry-bom:8.64.0')
+    implementation platform('io.sentry:sentry-bom:8.69.0')
     implementation 'io.sentry:sentry-spring-boot-4-starter'
     implementation 'io.sentry:sentry-logback'
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
