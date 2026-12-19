@@ -66,7 +66,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0'
     // Error tracking. Inert unless SENTRY_DSN is set: without it the
     // auto-configuration does not load, so tests and local runs are unchanged.
     // The logback integration is what reports 5xx — ApiExceptionHandler's
