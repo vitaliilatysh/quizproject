@@ -85,6 +85,9 @@ class AuthenticationContractTest extends ApiContractTestBase {
                         .header(HttpHeaders.AUTHORIZATION, bearer(refreshedAccessToken)))
                 .andExpect(status().isOk());
 
+        // Past the window in which a client may retry a refresh whose response it lost.
+        jdbcTemplate.update("UPDATE refresh_sessions SET previous_token_valid_until = created_at WHERE id = ?",
+                original.refreshToken().substring(0, original.refreshToken().indexOf('.')));
         mockMvc.perform(post("/api/v1/auth/refresh").with(from("192.0.2.12"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(refreshBody(original.refreshToken())))

@@ -9,6 +9,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.Optional;
 
 @Entity
 @Table(name = "refresh_sessions")
@@ -35,6 +36,12 @@ public class RefreshSession {
 
     @Column(name = "revoked_at")
     private Instant revokedAt;
+
+    @Column(name = "previous_token_hash", length = 64)
+    private String previousTokenHash;
+
+    @Column(name = "previous_token_valid_until")
+    private Instant previousTokenValidUntil;
 
     protected RefreshSession() {
     }
@@ -64,7 +71,25 @@ public class RefreshSession {
         return revokedAt;
     }
 
-    public void rotate(String tokenHash, Instant lastUsedAt, Instant expiresAt) {
+    /** The hash of the token replaced last, while a client may still retry with it. */
+    public Optional<String> getRetryableTokenHash(Instant now) {
+        return previousTokenValidUntil != null && now.isBefore(previousTokenValidUntil)
+                ? Optional.of(previousTokenHash)
+                : Optional.empty();
+    }
+
+    /** Replaces the current token, which stays retryable until {@code retryableUntil}. */
+    public void rotate(String tokenHash, Instant lastUsedAt, Instant expiresAt, Instant retryableUntil) {
+        this.previousTokenHash = this.tokenHash;
+        this.previousTokenValidUntil = retryableUntil;
+        reissue(tokenHash, lastUsedAt, expiresAt);
+    }
+
+    /**
+     * Replaces a token its client never received. The retry window is left as
+     * the original rotation set it, so retrying cannot keep it open.
+     */
+    public void reissue(String tokenHash, Instant lastUsedAt, Instant expiresAt) {
         this.tokenHash = tokenHash;
         this.lastUsedAt = lastUsedAt;
         this.expiresAt = expiresAt;
