@@ -37,9 +37,9 @@ class MySqlMigrationIntegrationTest {
 
     @Test
     void startsOnlyAfterApplyingTheCompleteProductionSchema() {
-        assertThat(flyway.info().current().getVersion()).hasToString("8");
+        assertThat(flyway.info().current().getVersion()).hasToString("9");
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM flyway_schema_history", Integer.class))
-                .isEqualTo(8);
+                .isEqualTo(9);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM roles", Integer.class)).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM quizzes", Integer.class)).isEqualTo(4);
 
@@ -127,7 +127,8 @@ class MySqlMigrationIntegrationTest {
                 ORDER BY ordinal_position
                 """, (resultSet, rowNumber) -> resultSet.getString(1));
         assertThat(refreshSessionColumns).containsExactly(
-                "id", "user_id", "token_hash", "created_at", "last_used_at", "expires_at", "revoked_at");
+                "id", "user_id", "token_hash", "created_at", "last_used_at", "expires_at", "revoked_at",
+                "previous_token_hash", "previous_token_valid_until");
 
         String deleteRule = jdbcTemplate.queryForObject("""
                 SELECT delete_rule

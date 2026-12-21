@@ -7,6 +7,7 @@ import ua.nure.latysh.quizzes.api.config.SecurityProperties;
 
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
@@ -14,6 +15,18 @@ import java.util.UUID;
 @Service
 public class RefreshSessionService {
     private static final int TOKEN_BYTES = 32;
+
+    /**
+     * How long a replaced token may be presented again.
+     *
+     * <p>A response can be lost after the rotation is committed, and the client
+     * then holds only the old token. The web client gives a request twelve
+     * seconds and retries thirty seconds later; a minute covers both. Past it a
+     * replaced token is a replay and ends the session. So does the token that
+     * a retry superseded, which keeps theft visible: if a thief retries first,
+     * the owner's next refresh revokes the session for both.
+     */
+    static final Duration RETRY_WINDOW = Duration.ofMinutes(1);
 
     private final RefreshSessionRepository sessionRepository;
     private final UserRepository userRepository;
@@ -76,16 +89,20 @@ public class RefreshSessionService {
             session.revoke(now);
             throw new InvalidRefreshTokenException();
         }
-        if (!tokenHasher.matches(refreshToken, session.getTokenHash())) {
+        boolean current = tokenHasher.matches(refreshToken, session.getTokenHash());
+        if (!current && !isRetry(refreshToken, session, now)) {
             session.revoke(now);
             throw new InvalidRefreshTokenException();
         }
 
         String rotatedToken = generateToken(sessionId);
-        session.rotate(
-                tokenHasher.hash(rotatedToken),
-                now,
-                now.plus(properties.refreshTokenTtl()));
+        String rotatedHash = tokenHasher.hash(rotatedToken);
+        Instant expiresAt = now.plus(properties.refreshTokenTtl());
+        if (current) {
+            session.rotate(rotatedHash, now, expiresAt, now.plus(RETRY_WINDOW));
+        } else {
+            session.reissue(rotatedHash, now, expiresAt);
+        }
         return new RefreshGrant(session.getUser().getLogin(), sessionId, rotatedToken);
     }
 
@@ -97,6 +114,12 @@ public class RefreshSessionService {
     @Transactional
     public void revokeAll(String username) {
         sessionRepository.revokeAll(username, clock.instant());
+    }
+
+    private boolean isRetry(String refreshToken, RefreshSession session, Instant now) {
+        return session.getRetryableTokenHash(now)
+                .filter(hash -> tokenHasher.matches(refreshToken, hash))
+                .isPresent();
     }
 
     private String generateToken(String sessionId) {

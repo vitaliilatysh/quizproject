@@ -22,7 +22,12 @@ class RefreshSessionTest {
         assertThat(session.getExpiresAt()).isEqualTo(createdAt.plusSeconds(60));
         assertThat(session.getRevokedAt()).isNull();
 
-        session.rotate("rotated", createdAt.plusSeconds(1), createdAt.plusSeconds(120));
+        assertThat(session.getRetryableTokenHash(createdAt)).isEmpty();
+
+        Instant retryableUntil = createdAt.plusSeconds(10);
+        session.rotate("rotated", createdAt.plusSeconds(1), createdAt.plusSeconds(120), retryableUntil);
+        assertThat(session.getRetryableTokenHash(retryableUntil.minusNanos(1))).contains("hash");
+        assertThat(session.getRetryableTokenHash(retryableUntil)).isEmpty();
         session.revoke(createdAt.plusSeconds(2));
 
         assertThat(session.getTokenHash()).isEqualTo("rotated");

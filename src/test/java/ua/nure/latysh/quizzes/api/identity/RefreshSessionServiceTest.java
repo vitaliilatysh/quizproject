@@ -114,6 +114,40 @@ class RefreshSessionServiceTest {
     }
 
     @Test
+    void reissuesForAReplacedTokenWithoutExtendingItsRetryWindow() {
+        RefreshSession session = session(activeUser(), NOW.plusSeconds(60));
+        Instant retryableUntil = NOW.plusSeconds(1);
+        session.rotate("lost-hash", NOW.minusSeconds(59), NOW.plusSeconds(60), retryableUntil);
+        when(sessions.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(session));
+        when(hasher.hash(any())).thenReturn("reissued-hash");
+        when(hasher.matches(SESSION_ID + ".replaced", "hash")).thenReturn(true);
+
+        assertThat(service.rotate(SESSION_ID + ".replaced").refreshToken()).startsWith(SESSION_ID + ".");
+
+        assertThat(session.getTokenHash()).isEqualTo("reissued-hash");
+        assertThat(session.getRetryableTokenHash(retryableUntil.minusNanos(1))).contains("hash");
+        assertThat(session.getRetryableTokenHash(retryableUntil)).isEmpty();
+
+        // The token the retry superseded matches neither hash: whoever holds it
+        // is not the client that retried.
+        assertThatThrownBy(() -> service.rotate(SESSION_ID + ".lost"))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+        assertThat(session.getRevokedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void revokesAReplacedTokenOnceItsRetryWindowHasClosed() {
+        RefreshSession session = session(activeUser(), NOW.plusSeconds(60));
+        session.rotate("current-hash", NOW.minusSeconds(60), NOW.plusSeconds(60), NOW);
+        when(sessions.findByIdForUpdate(SESSION_ID)).thenReturn(Optional.of(session));
+        when(hasher.matches(SESSION_ID + ".replaced", "hash")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.rotate(SESSION_ID + ".replaced"))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+        assertThat(session.getRevokedAt()).isEqualTo(NOW);
+    }
+
+    @Test
     void revokesOneOrEverySession() {
         service.revoke(SESSION_ID, "student");
         service.revokeAll("student");

@@ -100,6 +100,24 @@ class TokenRefreshRevocationTest {
     }
 
     @Test
+    void aRefreshWhoseResponseWasLostCanBeRetriedButItsUnusedTokenCannotBeUsedLater() throws Exception {
+        Tokens original = login("student", "203.0.113.17");
+        Tokens lost = refresh(original.refreshToken(), "203.0.113.17");
+        Tokens retried = refresh(original.refreshToken(), "203.0.113.17");
+
+        assertThat(retried.refreshToken()).isNotEqualTo(lost.refreshToken());
+        mockMvc.perform(get("/api/v1/users/me").with(from("203.0.113.17"))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(retried.accessToken())))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/auth/refresh").with(from("203.0.113.17"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(refreshBody(lost.refreshToken())))
+                .andExpect(status().isUnauthorized());
+        assertAccessAndRefreshAreUnauthorized(retried, "203.0.113.17");
+    }
+
+    @Test
     void aPasswordChangeRevokesTheWholeCurrentSession() throws Exception {
         Tokens tokens = login("rotator", "203.0.113.15");
         try {

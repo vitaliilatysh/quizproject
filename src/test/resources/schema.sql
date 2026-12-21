@@ -20,6 +20,8 @@ CREATE TABLE refresh_sessions (
   last_used_at TIMESTAMP,
   expires_at TIMESTAMP NOT NULL,
   revoked_at TIMESTAMP,
+  previous_token_hash VARCHAR(64),
+  previous_token_valid_until TIMESTAMP,
   CONSTRAINT fk_refresh_sessions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE subjects (
