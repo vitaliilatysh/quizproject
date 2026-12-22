@@ -2,6 +2,8 @@ package ua.nure.latysh.quizzes.api.identity;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -17,9 +19,11 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Account")
 public class AccountController {
     private final AccountService accountService;
+    private final PasswordAttemptGuard passwordAttempts;
 
-    public AccountController(AccountService accountService) {
+    public AccountController(AccountService accountService, PasswordAttemptGuard passwordAttempts) {
         this.accountService = accountService;
+        this.passwordAttempts = passwordAttempts;
     }
 
     @GetMapping
@@ -33,7 +37,10 @@ public class AccountController {
     @Operation(summary = "Change the current user's password")
     public void changePassword(
             Authentication authentication,
-            @Valid @RequestBody ChangePasswordRequest request) {
+            @Valid @RequestBody ChangePasswordRequest request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        passwordAttempts.check(authentication.getName(), httpRequest, httpResponse);
         accountService.changePassword(authentication.getName(), request);
     }
 }

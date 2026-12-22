@@ -217,7 +217,9 @@ ID відповідей, їх правильність, знімки запит�
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | `localhost` / `6379` / порожній | підключення до Redis |
 | `REDIS_CONNECT_TIMEOUT` / `REDIS_TIMEOUT` | `2s` / `2s` | таймаути Redis |
 | `RATE_LIMIT_BACKEND` | `redis` | `redis` або локальний `memory` |
-| `API_RATE_LIMIT_REQUESTS` / `LOGIN_RATE_LIMIT_REQUESTS` | `120` / `5` | загальний / auth-ліміт |
+| `API_RATE_LIMIT_REQUESTS` | `120` | загальний ліміт запитів з однієї IP |
+| `LOGIN_RATE_LIMIT_REQUESTS` | `5` | перевірки пароля одного акаунта з однієї IP |
+| `LOGIN_RATE_LIMIT_CLIENT_REQUESTS` | `40` | входи, реєстрації та зміни пароля з однієї IP разом; не менше за попередній ліміт |
 | `API_RATE_LIMIT_WINDOW` / `API_RATE_LIMIT_MAX_CLIENTS` | `PT1M` / `10000` | вікно / місткість in-memory лічильників |
 | `TRUSTED_PROXY_CIDRS` | `127.0.0.1/32,::1/128` | довірені proxy для `X-Forwarded-For` |
 | `REDIS_HEALTH_ENABLED` | `true` | перевірка Redis |

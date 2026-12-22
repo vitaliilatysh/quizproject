@@ -263,7 +263,7 @@ class AuthenticationContractTest extends ApiContractTestBase {
     }
 
     @Test
-    void rateLimitsRepeatedLoginAttemptsByRemoteAddress() throws Exception {
+    void rateLimitsRepeatedLoginAttemptsAtOneAccount() throws Exception {
         for (int attempt = 0; attempt < 3; attempt++) {
             performLogin("student", "wrong-password", "192.0.2.40")
                     .andExpect(status().isUnauthorized());
@@ -274,6 +274,39 @@ class AuthenticationContractTest extends ApiContractTestBase {
                 .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
                 .andExpect(jsonPath("$.status").value(429))
                 .andExpect(jsonPath("$.message").value("Rate limit exceeded"));
+
+        // The budget is this account's at this address: another account there,
+        // and the same account elsewhere, still sign in.
+        performLogin("admin", "secret123", "192.0.2.40")
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-RateLimit-Limit", "3"))
+                .andExpect(header().string("X-RateLimit-Remaining", "2"));
+        performLogin("student", "secret123", "192.0.2.41").andExpect(status().isOk());
+    }
+
+    @Test
+    void anAddressHasItsOwnWiderLoginBudgetForAllAccounts() throws Exception {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            performLogin("nobody" + attempt, "wrong-password", "192.0.2.42")
+                    .andExpect(status().isUnauthorized());
+        }
+        performLogin("student", "secret123", "192.0.2.42")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("X-RateLimit-Limit", "5"))
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+    }
+
+    @Test
+    void passwordChangesSpendTheSameBudgetAsLogins() throws Exception {
+        String token = login("student", "secret123", "192.0.2.43");
+        var guess = put("/api/v1/users/me/password").with(from("192.0.2.43"))
+                .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"wrong-password\",\"newPassword\":\"updated123\"}");
+        mockMvc.perform(guess).andExpect(status().isBadRequest());
+        mockMvc.perform(guess).andExpect(status().isBadRequest());
+        mockMvc.perform(guess).andExpect(status().isTooManyRequests());
+        performLogin("student", "secret123", "192.0.2.43").andExpect(status().isTooManyRequests());
     }
 
     @Test

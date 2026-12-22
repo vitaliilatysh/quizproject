@@ -24,12 +24,22 @@ public record SecurityProperties(
             @NotNull Backend backend,
             @Positive int requests,
             @Positive int loginAttempts,
+            @Positive int loginAttemptsPerClient,
             @NotNull Duration window,
             @Positive int maxClients,
             @NotNull List<String> trustedProxyCidrs) {
         public enum Backend {
             MEMORY,
             REDIS
+        }
+
+        /**
+         * Password checks one address may make for all accounts together. An
+         * address never gets less than a single account does, so raising
+         * {@code loginAttempts} alone is enough to raise both.
+         */
+        public int clientLoginAttempts() {
+            return Math.max(loginAttempts, loginAttemptsPerClient);
         }
     }
 }

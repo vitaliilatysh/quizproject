@@ -177,6 +177,6 @@ class RefreshSessionServiceTest {
                 Duration.ofDays(7),
                 List.of("https://example.test"),
                 new SecurityProperties.RateLimitProperties(
-                        MEMORY, 100, 3, Duration.ofMinutes(1), 100, List.of("127.0.0.1/32")));
+                        MEMORY, 100, 3, 40, Duration.ofMinutes(1), 100, List.of("127.0.0.1/32")));
     }
 }

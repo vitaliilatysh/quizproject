@@ -17,18 +17,26 @@ import java.util.Set;
 
 @Component
 public class RateLimitFilter extends OncePerRequestFilter {
+    static final String METRIC = "quiz.rate.limit.requests";
+    static final String EXCEEDED_MESSAGE = "Rate limit exceeded";
+    static final String UNAVAILABLE_MESSAGE = "Rate limiting is temporarily unavailable";
+
     /**
-     * The endpoints that verify a password, and so share the strict budget.
+     * The endpoints that verify a password, and so share the password budget of their address.
      *
      * <p>Membership is decided by what the endpoint does with a password, not
      * by where it sits in the URL tree: {@code /users/me/password} is not under
      * {@code /auth}, but it hands {@code currentPassword} to the same encoder
      * {@code /auth/login} does, and a wrong one fails it the same way. Left in
-     * the general bucket it allowed {@code requests} guesses a minute — 120 by
-     * default against 5 — at a password that is very often reusable elsewhere.
+     * the general bucket it allowed {@code requests} guesses a minute at a
+     * password that is very often reusable elsewhere.
      * A caller needs a valid access token to reach it, so this is the borrowed
      * session and the stolen token, not the anonymous crawler; those are
      * exactly the cases where the password is the thing still worth protecting.
+     *
+     * <p>This budget is per address, and one address can be a whole class. The
+     * tighter one, per account, is {@link AccountRateLimiter}'s: the account is
+     * in the body, which this filter does not read.
      *
      * <p>Versioned endpoint paths are part of the public API contract and must
      * stay aligned with the controller mappings, not vary by deployment.
@@ -70,7 +78,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             FilterChain filterChain) throws ServletException, IOException {
         boolean sensitiveAuthentication = PASSWORD_PATHS.contains(request.getRequestURI());
         int limit = sensitiveAuthentication
-                ? properties.rateLimit().loginAttempts()
+                ? properties.rateLimit().clientLoginAttempts()
                 : properties.rateLimit().requests();
         String scope = sensitiveAuthentication ? "auth" : "api";
         String key = scope + ":" + clientIpResolver.resolve(request);
@@ -80,16 +88,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
         } catch (DataAccessException _) {
             recordMetric(scope, "unavailable");
             errorWriter.write(request, response, HttpStatus.SERVICE_UNAVAILABLE,
-                    "Rate limiting is temporarily unavailable");
+                    UNAVAILABLE_MESSAGE);
             return;
         }
 
-        response.setHeader("X-RateLimit-Limit", Integer.toString(decision.limit()));
-        response.setHeader("X-RateLimit-Remaining", Integer.toString(decision.remaining()));
+        decision.writeHeaders(response);
         if (!decision.allowed()) {
             recordMetric(scope, "blocked");
-            response.setHeader("Retry-After", Long.toString(decision.retryAfterSeconds()));
-            errorWriter.write(request, response, HttpStatus.TOO_MANY_REQUESTS, "Rate limit exceeded");
+            errorWriter.write(request, response, HttpStatus.TOO_MANY_REQUESTS, EXCEEDED_MESSAGE);
             return;
         }
         recordMetric(scope, "allowed");
@@ -97,6 +103,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private void recordMetric(String scope, String outcome) {
-        meterRegistry.counter("quiz.rate.limit.requests", "scope", scope, "outcome", outcome).increment();
+        meterRegistry.counter(METRIC, "scope", scope, "outcome", outcome).increment();
     }
 }
