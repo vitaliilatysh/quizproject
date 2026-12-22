@@ -33,6 +33,7 @@ quiz:
       backend: memory
       requests: 100
       login-attempts: 3
+      login-attempts-per-client: 5
       trusted-proxy-cidrs:
         - 10.0.0.0/8
         - 127.0.0.1/32

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import ua.nure.latysh.quizzes.api.identity.InvalidRefreshTokenException;
+import ua.nure.latysh.quizzes.api.security.RateLimitException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -59,6 +60,12 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiError> invalidRefreshToken(
             InvalidRefreshTokenException exception, HttpServletRequest request) {
         return response(HttpStatus.UNAUTHORIZED, exception.getMessage(), request.getRequestURI());
+    }
+
+    /** The limiter has already put the budget and Retry-After on the response. */
+    @ExceptionHandler(RateLimitException.class)
+    ResponseEntity<ApiError> rateLimited(RateLimitException exception, HttpServletRequest request) {
+        return response(exception.status(), exception.getMessage(), request.getRequestURI());
     }
 
     /**

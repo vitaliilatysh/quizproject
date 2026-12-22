@@ -3,6 +3,8 @@ package ua.nure.latysh.quizzes.api.identity;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.AuthenticationException;
@@ -21,20 +23,27 @@ import ua.nure.latysh.quizzes.api.observability.QuizMetrics;
 public class AuthController {
     private final AuthenticationService authenticationService;
     private final TokenService tokenService;
+    private final PasswordAttemptGuard passwordAttempts;
     private final QuizMetrics metrics;
 
     public AuthController(
             AuthenticationService authenticationService,
             TokenService tokenService,
+            PasswordAttemptGuard passwordAttempts,
             QuizMetrics metrics) {
         this.authenticationService = authenticationService;
         this.tokenService = tokenService;
+        this.passwordAttempts = passwordAttempts;
         this.metrics = metrics;
     }
 
     @PostMapping("/login")
     @Operation(summary = "Exchange database credentials for an access and refresh token pair")
-    public TokenResponse login(@Valid @RequestBody LoginRequest request) {
+    public TokenResponse login(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        passwordAttempts.check(request.username(), httpRequest, httpResponse);
         final TokenResponse response;
         try {
             response = authenticationService.login(request);

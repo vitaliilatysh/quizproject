@@ -39,7 +39,7 @@ class RateLimitFilterTest {
         when(resolver.resolve(request)).thenReturn("203.0.113.7");
         doThrow(new DataAccessResourceFailureException("Redis is unavailable"))
                 .when(service)
-                .acquire("auth:203.0.113.7", 3, Duration.ofMinutes(1));
+                .acquire("auth:203.0.113.7", 40, Duration.ofMinutes(1));
 
         filter.doFilter(request, response, new MockFilterChain());
 
@@ -81,10 +81,10 @@ class RateLimitFilterTest {
      * "auth" while the call still carried the general allowance.
      */
     @Test
-    void chargesEveryEndpointThatChecksAPasswordAgainstTheStrictBudget() throws Exception {
+    void chargesEveryEndpointThatChecksAPasswordAgainstThePasswordBudget() throws Exception {
         for (String path : List.of("/api/v1/auth/login", "/api/v1/auth/register",
                 "/api/v1/users/me/password")) {
-            assertEquals(3, limitAskedFor(path), path + " was not charged the login budget");
+            assertEquals(40, limitAskedFor(path), path + " was not charged the login budget");
         }
         assertEquals(100, limitAskedFor("/api/v1/quizzes"),
             "an ordinary read was charged the login budget");
@@ -111,6 +111,6 @@ class RateLimitFilterTest {
         return new SecurityProperties("secret", "issuer", Duration.ofMinutes(15), Duration.ofDays(7),
                 List.of("https://example.test"),
                 new SecurityProperties.RateLimitProperties(
-                        REDIS, 100, 3, Duration.ofMinutes(1), 100, List.of("127.0.0.1/32")));
+                        REDIS, 100, 3, 40, Duration.ofMinutes(1), 100, List.of("127.0.0.1/32")));
     }
 }
