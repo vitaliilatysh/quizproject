@@ -18,9 +18,6 @@ public class PaginationSupport {
     private static final int DEFAULT_PAGE_SIZE = 20;
 
     public Pageable pageable(Integer page, Integer size) {
-        if (page == null && size == null) {
-            return Pageable.unpaged();
-        }
         return PageRequest.of(page == null ? 0 : page, size == null ? DEFAULT_PAGE_SIZE : size);
     }
 
