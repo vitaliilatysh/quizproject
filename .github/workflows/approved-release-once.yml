@@ -1,0 +1,29 @@
+name: Dispatch approved release v1.0.24
+on:
+  push:
+    branches: [ops/publish-backend-v1-0-24]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Invoke the existing main release workflow
+        shell: bash
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" --input - <<'APPROVED_RELEASE'
+          {
+            "ref": "main",
+            "inputs": {
+              "version": "v1.0.24",
+              "sha": "272e3cb05a81865c226cba38e2fa513785ba4a35",
+              "title": "Bounded pagination and authentication resilience",
+              "notes": "## Pagination default change\n\nThe five pageable collection endpoints now return page=0&size=20 when callers omit pagination. Responses remain JSON arrays with X-Page-* and X-Total-* metadata; explicit size is limited to 100. Clients needing further records must request additional pages.\n\nThe companion frontend v2.0.24 must be deployed first. Subjects, levels, and individual quiz questions remain separate reference resources.\n\n## Other changes since v1.0.23\n\n- Limit password guesses per account while allowing a wider address budget.\n- Recover a refresh retry when its first response was lost.\n- Exercise refresh and registration races against MySQL.\n- Update Sentry to 8.69.0, springdoc to 3.3.0, Gradle wrapper to 9.9.4, and cache actions to 6.1.0.\n\nPR: https://github.com/vitaliilatysh/quizproject/pull/169\n\n## Verification and deployment\n\nAll three main workflows passed, including unit/contract coverage, OpenAPI, MySQL/Redis integration, image security, and 86 browser tests against the actual published frontend image.\n\nProduction rollout and public API health checks passed:\nhttps://github.com/vitaliilatysh/quizproject/actions/runs/53198018450\n\nAn independent public request confirmed X-Page-Number: 0 and X-Page-Size: 20; size=101 returns HTTP 400. The frontend was deployed first.\n\nLive application: https://quizyourself.org\nCommit: 272e3cb05a81865c226cba38e2fa513785ba4a35\n\nFull changelog: https://github.com/vitaliilatysh/quizproject/compare/v1.0.23...v1.0.24\n",
+              "candidate_pr": ""
+            }
+          }
+          APPROVED_RELEASE
